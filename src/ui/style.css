@@ -1,4 +1,5 @@
-/* Minimal semantic pills & spacing helpers — all cards and typography use native Libadwaita classes */
+/* Minimal GNOME HIG-aligned pills & subtle state helpers.
+ * All cards, typography, and structural chrome use native Libadwaita classes. */
 
 .pill-badge {
     border-radius: 999px;
@@ -9,23 +10,28 @@
 }
 
 .speed-usb4 {
-    background-color: alpha(#9141ac, 0.22);
-    color: #c061cb;
+    background-color: alpha(@purple_3, 0.22);
+    color: @purple_2;
 }
 
-.speed-20g, .speed-10g {
-    background-color: alpha(#1c71d8, 0.22);
-    color: #62a0ea;
+.speed-20g, .speed-10g, .badge-info {
+    background-color: alpha(@accent_bg_color, 0.20);
+    color: @accent_color;
 }
 
-.speed-5g {
-    background-color: alpha(#26a269, 0.22);
-    color: #57e389;
+.speed-5g, .badge-connected {
+    background-color: alpha(@success_bg_color, 0.20);
+    color: @success_color;
 }
 
-.speed-high {
-    background-color: alpha(#e5a50a, 0.22);
-    color: #f8e45c;
+.speed-high, .badge-warning {
+    background-color: alpha(@warning_bg_color, 0.22);
+    color: @warning_color;
+}
+
+.badge-critical {
+    background-color: alpha(@error_bg_color, 0.22);
+    color: @error_color;
 }
 
 .speed-low {
@@ -33,29 +39,9 @@
     color: alpha(@window_fg_color, 0.78);
 }
 
-.badge-connected {
-    background-color: alpha(#26a269, 0.20);
-    color: #33d17a;
-}
-
 .badge-empty {
     background-color: alpha(@window_fg_color, 0.10);
     color: alpha(@window_fg_color, 0.65);
-}
-
-.badge-warning {
-    background-color: alpha(#e5a50a, 0.22);
-    color: #f6d32d;
-}
-
-.badge-critical {
-    background-color: alpha(#e01b24, 0.24);
-    color: #ff7b63;
-}
-
-.badge-info {
-    background-color: alpha(#3584e4, 0.20);
-    color: #62a0ea;
 }
 
 .card-padded {
@@ -66,13 +52,20 @@
     background-color: transparent;
 }
 
-.filter-active {
+/* Target the inner toggle button inside GtkMenuButton for a subtle neutral highlight */
+menubutton.filter-active > button {
     background-color: alpha(@window_fg_color, 0.16);
     color: @window_fg_color;
 }
 
-.filter-active:hover {
+menubutton.filter-active > button:hover {
     background-color: alpha(@window_fg_color, 0.22);
+}
+
+/* Keep expander dropdown arrows neutral instead of accent-colored when expanded */
+row.expander:checked image.expander-row-arrow,
+row.expander image.expander-row-arrow {
+    color: alpha(@window_fg_color, 0.70);
 }
 
 .monospace-value {
