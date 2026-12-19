@@ -4,15 +4,46 @@ use std::collections::BTreeMap;
 use std::mem;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
-const RELEVANT_SUBSYSTEMS: &[&str] = &[
-    "usb",
-    "typec",
-    "thunderbolt",
-    "drm",
-    "power_supply",
-    "net",
-    "sound",
-];
+/// Bitmask of hardware subsystems that need rescanning after a kernel uevent.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ScanMask(u8);
+
+impl ScanMask {
+    pub const EMPTY: Self = Self(0);
+    pub const USB: Self = Self(1 << 0);
+    pub const DISPLAY: Self = Self(1 << 1);
+    pub const PORTS: Self = Self(1 << 2);
+    pub const ALL: Self = Self(Self::USB.0 | Self::DISPLAY.0 | Self::PORTS.0);
+
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    pub const fn has_usb(self) -> bool {
+        (self.0 & Self::USB.0) != 0
+    }
+
+    pub const fn has_display(self) -> bool {
+        (self.0 & Self::DISPLAY.0) != 0
+    }
+
+    pub const fn has_ports(self) -> bool {
+        (self.0 & Self::PORTS.0) != 0
+    }
+}
+
+fn subsystem_to_mask(sub: &str) -> ScanMask {
+    match sub {
+        "usb" | "typec" | "thunderbolt" | "power_supply" => ScanMask::USB,
+        "drm" => ScanMask::DISPLAY,
+        "net" | "sound" => ScanMask::PORTS,
+        _ => ScanMask::EMPTY,
+    }
+}
 
 /// Open a non-blocking Linux `NETLINK_KOBJECT_UEVENT` socket for zero-thread,
 /// event-driven hotplug monitoring directly on the GLib main loop.
@@ -49,10 +80,10 @@ pub fn open_uevent_socket() -> Option<OwnedFd> {
 }
 
 /// Drain all pending uevent datagrams from a non-blocking netlink socket and return
-/// whether any event belonged to a hardware subsystem Pinout tracks.
-pub fn drain_relevant_uevents(fd: &OwnedFd) -> bool {
+/// the union of hardware subsystems that emitted events.
+pub fn drain_relevant_uevents(fd: &OwnedFd) -> ScanMask {
     let mut buf = [0u8; 4096];
-    let mut relevant = false;
+    let mut mask = ScanMask::EMPTY;
 
     loop {
         let n = unsafe {
@@ -66,7 +97,7 @@ pub fn drain_relevant_uevents(fd: &OwnedFd) -> bool {
         if n <= 0 {
             break;
         }
-        if relevant {
+        if mask == ScanMask::ALL {
             // Keep draining the socket buffer so we don't spin on stale events.
             continue;
         }
@@ -75,15 +106,13 @@ pub fn drain_relevant_uevents(fd: &OwnedFd) -> bool {
             if let Ok(s) = std::str::from_utf8(part)
                 && let Some(sub) = s.strip_prefix("SUBSYSTEM=")
             {
-                if RELEVANT_SUBSYSTEMS.contains(&sub) {
-                    relevant = true;
-                }
+                mask = mask.union(subsystem_to_mask(sub));
                 break;
             }
         }
     }
 
-    relevant
+    mask
 }
 
 /// Diff two `SystemSnapshot`s to generate human-readable `HotplugEvent` entries.

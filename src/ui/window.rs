@@ -1,8 +1,8 @@
 use crate::backend::demo;
 use crate::backend::export::{snapshot_to_json, snapshot_to_markdown};
 use crate::backend::model::SystemSnapshot;
-use crate::backend::monitor::{diff_snapshots, drain_relevant_uevents, open_uevent_socket};
-use crate::backend::scan_system_with_store;
+use crate::backend::monitor::{ScanMask, diff_snapshots, drain_relevant_uevents, open_uevent_socket};
+use crate::backend::{rescan_snapshot, scan_system_with_store};
 use crate::backend::store::PortStore;
 use crate::ui::display_view::DisplayView;
 use crate::ui::events_view::EventsView;
@@ -20,7 +20,7 @@ use std::os::fd::AsRawFd;
 use std::rc::Rc;
 use std::time::Duration;
 
-type RefreshHook = Rc<RefCell<Option<Rc<dyn Fn(bool)>>>>;
+type RefreshHook = Rc<RefCell<Option<Rc<dyn Fn(ScanMask, bool)>>>>;
 
 const BUNDLED_ICONS: &[(&str, &str, &[u8])] = &[
     (
@@ -94,7 +94,7 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
                 store_c.borrow_mut().set_nickname(&storage_key, nickname);
             }
             if let Some(cb) = hook_c.borrow().as_ref() {
-                cb(false);
+                cb(ScanMask::USB, false);
             }
         }))
     };
@@ -325,8 +325,11 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
     }
 
     let current_snapshot: Rc<RefCell<Rc<SystemSnapshot>>> = Rc::new(RefCell::new(initial));
+    let scan_in_flight = Rc::new(Cell::new(false));
+    let queued_mask = Rc::new(Cell::new(ScanMask::EMPTY));
+    let queued_hotplug = Rc::new(Cell::new(false));
 
-    let do_refresh = {
+    let do_refresh: Rc<dyn Fn(ScanMask, bool)> = {
         let current_snapshot = Rc::clone(&current_snapshot);
         let port_store = Rc::clone(&port_store);
         let overview = Rc::clone(&overview);
@@ -335,39 +338,117 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
         let ports_view = Rc::clone(&ports_view);
         let events_view = Rc::clone(&events_view);
         let toast_overlay = toast_overlay.clone();
-        Rc::new(move |from_hotplug: bool| {
-            let next = Rc::new(if demo_mode {
-                demo::demo_snapshot()
-            } else {
-                scan_system_with_store(&mut port_store.borrow_mut())
-            });
-            let diff = diff_snapshots(&current_snapshot.borrow(), &next);
-            overview.update(&next);
-            usb_view.update(Rc::clone(&next));
-            display_view.update(Rc::clone(&next));
-            ports_view.update(&next);
+        let scan_in_flight = Rc::clone(&scan_in_flight);
+        let queued_mask = Rc::clone(&queued_mask);
+        let queued_hotplug = Rc::clone(&queued_hotplug);
+        let self_slot: RefreshHook = Rc::new(RefCell::new(None));
+        let self_slot_init = Rc::clone(&self_slot);
 
-            if !diff.is_empty() {
-                if from_hotplug {
-                    let msg = if diff.len() == 1 {
-                        diff[0].summary.clone()
-                    } else {
-                        format!("{} port changes detected", diff.len())
-                    };
-                    toast_overlay.add_toast(adw::Toast::new(&esc(&msg)));
-                }
-                events_view.push_events(diff);
+        let closure: Rc<dyn Fn(ScanMask, bool)> = Rc::new(move |mask: ScanMask, from_hotplug: bool| {
+            if mask.is_empty() {
+                return;
             }
-            *current_snapshot.borrow_mut() = next;
-        })
+            if demo_mode {
+                let next = Rc::new(demo::demo_snapshot());
+                let diff = diff_snapshots(&current_snapshot.borrow(), &next);
+                overview.update(&next);
+                if mask.has_usb() {
+                    usb_view.update(Rc::clone(&next));
+                }
+                if mask.has_display() {
+                    display_view.update(Rc::clone(&next));
+                }
+                if mask.has_ports() {
+                    ports_view.update(&next);
+                }
+                if !diff.is_empty() {
+                    events_view.push_events(diff);
+                }
+                *current_snapshot.borrow_mut() = next;
+                return;
+            }
+
+            if scan_in_flight.get() {
+                queued_mask.set(queued_mask.get().union(mask));
+                queued_hotplug.set(queued_hotplug.get() || from_hotplug);
+                return;
+            }
+
+            scan_in_flight.set(true);
+            let prev_for_worker = (**current_snapshot.borrow()).clone();
+            let mut store_for_worker = port_store.borrow().clone();
+
+            let current_snapshot = Rc::clone(&current_snapshot);
+            let port_store = Rc::clone(&port_store);
+            let overview = Rc::clone(&overview);
+            let usb_view = Rc::clone(&usb_view);
+            let display_view = Rc::clone(&display_view);
+            let ports_view = Rc::clone(&ports_view);
+            let events_view = Rc::clone(&events_view);
+            let toast_overlay = toast_overlay.clone();
+            let scan_in_flight = Rc::clone(&scan_in_flight);
+            let queued_mask = Rc::clone(&queued_mask);
+            let queued_hotplug = Rc::clone(&queued_hotplug);
+            let self_slot = Rc::clone(&self_slot);
+
+            glib::MainContext::default().spawn_local(async move {
+                let res = gio::spawn_blocking(move || {
+                    let next = rescan_snapshot(&prev_for_worker, mask, &mut store_for_worker);
+                    (next, store_for_worker)
+                })
+                .await;
+
+                if let Ok((next_val, updated_store)) = res {
+                    let next = Rc::new(next_val);
+                    let diff = diff_snapshots(&current_snapshot.borrow(), &next);
+                    *port_store.borrow_mut() = updated_store;
+
+                    overview.update(&next);
+                    if mask.has_usb() {
+                        usb_view.update(Rc::clone(&next));
+                    }
+                    if mask.has_display() {
+                        display_view.update(Rc::clone(&next));
+                    }
+                    if mask.has_ports() {
+                        ports_view.update(&next);
+                    }
+
+                    if !diff.is_empty() {
+                        if from_hotplug {
+                            let msg = if diff.len() == 1 {
+                                diff[0].summary.clone()
+                            } else {
+                                format!("{} port changes detected", diff.len())
+                            };
+                            toast_overlay.add_toast(adw::Toast::new(&esc(&msg)));
+                        }
+                        events_view.push_events(diff);
+                    }
+                    *current_snapshot.borrow_mut() = next;
+                }
+
+                scan_in_flight.set(false);
+                let pending = queued_mask.replace(ScanMask::EMPTY);
+                let pending_hotplug = queued_hotplug.replace(false);
+                if !pending.is_empty()
+                    && let Some(cb) = self_slot.borrow().as_ref()
+                {
+                    cb(pending, pending_hotplug);
+                }
+            });
+        });
+
+        *self_slot_init.borrow_mut() = Some(Rc::clone(&closure));
+        closure
     };
-    *refresh_hook.borrow_mut() = Some(Rc::clone(&do_refresh) as Rc<dyn Fn(bool)>);
+    *refresh_hook.borrow_mut() = Some(Rc::clone(&do_refresh));
 
     {
         let do_refresh = Rc::clone(&do_refresh);
         let toast_overlay = toast_overlay.clone();
         refresh_btn.connect_clicked(move |_| {
-            do_refresh(false);
+            do_refresh(ScanMask::ALL, false);
             toast_overlay.add_toast(adw::Toast::new("Ports and devices rescanned"));
         });
     }
@@ -438,7 +519,8 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
         && let Some(fd) = open_uevent_socket()
     {
         let raw_fd = fd.as_raw_fd();
-        let debounce_pending = Rc::new(Cell::new(false));
+        let pending_mask = Rc::new(Cell::new(ScanMask::EMPTY));
+        let debounce_scheduled = Rc::new(Cell::new(false));
         let do_refresh = Rc::clone(&do_refresh);
         let source_id = glib::unix_fd_add_local(raw_fd, glib::IOCondition::IN, move |_, cond| {
             // Keep `fd` owned by this closure so the socket stays open while watched.
@@ -447,14 +529,20 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
             {
                 return glib::ControlFlow::Break;
             }
-            if drain_relevant_uevents(&fd) && !debounce_pending.get() {
-                debounce_pending.set(true);
-                let pending_c = Rc::clone(&debounce_pending);
-                let refresh_c = Rc::clone(&do_refresh);
-                glib::timeout_add_local_once(Duration::from_millis(220), move || {
-                    pending_c.set(false);
-                    refresh_c(true);
-                });
+            let mask = drain_relevant_uevents(&fd);
+            if !mask.is_empty() {
+                pending_mask.set(pending_mask.get().union(mask));
+                if !debounce_scheduled.get() {
+                    debounce_scheduled.set(true);
+                    let mask_c = Rc::clone(&pending_mask);
+                    let sched_c = Rc::clone(&debounce_scheduled);
+                    let refresh_c = Rc::clone(&do_refresh);
+                    glib::timeout_add_local_once(Duration::from_millis(220), move || {
+                        sched_c.set(false);
+                        let combined = mask_c.replace(ScanMask::EMPTY);
+                        refresh_c(combined, true);
+                    });
+                }
             }
             glib::ControlFlow::Continue
         });
