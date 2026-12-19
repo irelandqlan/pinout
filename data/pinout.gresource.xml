@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/io/github/irelandqlan/Pinout/icons/scalable/actions">
+    <file alias="filter-symbolic.svg">icons/filter-symbolic.svg</file>
+    <file alias="usb-disk-symbolic.svg">icons/usb-disk-symbolic.svg</file>
+    <file alias="stereo-jack-symbolic.svg">icons/stereo-jack-symbolic.svg</file>
+    <file alias="thunderbolt-symbolic.svg">icons/thunderbolt-symbolic.svg</file>
+  </gresource>
+</gresources>

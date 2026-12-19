@@ -22,28 +22,8 @@ use std::time::Duration;
 
 type RefreshHook = Rc<RefCell<Option<Rc<dyn Fn(ScanMask, bool)>>>>;
 
-const BUNDLED_ICONS: &[(&str, &str, &[u8])] = &[
-    (
-        "filter-symbolic",
-        "filter-symbolic.svg",
-        include_bytes!("../../data/icons/filter-symbolic.svg"),
-    ),
-    (
-        "usb-disk-symbolic",
-        "usb-disk-symbolic.svg",
-        include_bytes!("../../data/icons/usb-disk-symbolic.svg"),
-    ),
-    (
-        "stereo-jack-symbolic",
-        "stereo-jack-symbolic.svg",
-        include_bytes!("../../data/icons/stereo-jack-symbolic.svg"),
-    ),
-    (
-        "thunderbolt-symbolic",
-        "thunderbolt-symbolic.svg",
-        include_bytes!("../../data/icons/thunderbolt-symbolic.svg"),
-    ),
-];
+const ICONS_RESOURCE_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/pinout.gresource"));
+const ICONS_RESOURCE_PATH: &str = "/io/github/irelandqlan/Pinout/icons";
 
 pub fn load_css() {
     let provider = CssProvider::new();
@@ -55,24 +35,11 @@ pub fn load_css() {
             gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
         );
 
-        let theme = gtk4::IconTheme::for_display(&display);
-        // Only write fallback SVGs when running outside an installed/Flatpak prefix.
-        let missing_any = BUNDLED_ICONS.iter().any(|(icon, _, _)| !theme.has_icon(icon));
-        if missing_any {
-            let base_dir = glib::user_runtime_dir().join("pinout-icons");
-            let icons_dir = base_dir
-                .join("hicolor")
-                .join("scalable")
-                .join("actions");
-            if fs::create_dir_all(&icons_dir).is_ok() {
-                for (_, filename, bytes) in BUNDLED_ICONS {
-                    let target = icons_dir.join(filename);
-                    if fs::read(&target).ok().as_deref() != Some(*bytes) {
-                        let _ = fs::write(&target, bytes);
-                    }
-                }
-                theme.add_search_path(base_dir);
-            }
+        let bytes = glib::Bytes::from_static(ICONS_RESOURCE_BYTES);
+        if let Ok(resource) = gio::Resource::from_data(&bytes) {
+            gio::resources_register(&resource);
+            let theme = gtk4::IconTheme::for_display(&display);
+            theme.add_resource_path(ICONS_RESOURCE_PATH);
         }
     }
 }
