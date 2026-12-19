@@ -1,0 +1,36 @@
+app-id: io.github.irelandqlan.Pinout
+runtime: org.gnome.Platform
+runtime-version: '50'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: pinout
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=all
+  # Needed for NETLINK_KOBJECT_UEVENT live hotplug monitoring
+  - --share=network
+  # Needed to read host usb.ids / pci.ids from /run/host/usr/share/hwdata
+  - --filesystem=host:ro
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  build-args:
+    - --share=network
+  env:
+    CARGO_HOME: /run/build/pinout/.cargo
+
+modules:
+  - name: pinout
+    buildsystem: simple
+    build-commands:
+      - cargo build --release
+      - install -Dm755 target/release/pinout -t /app/bin/
+      - install -Dm644 flatpak/io.github.irelandqlan.Pinout.desktop -t /app/share/applications/
+      - VERSION=$(grep -m 1 '^version =' Cargo.toml | cut -d '"' -f 2) && sed -E "s/<release version=\"[^\"]*\"/<release version=\"$VERSION\"/" flatpak/io.github.irelandqlan.Pinout.metainfo.xml > flatpak/io.github.irelandqlan.Pinout.metainfo.xml.tmp && install -Dm644 flatpak/io.github.irelandqlan.Pinout.metainfo.xml.tmp /app/share/metainfo/io.github.irelandqlan.Pinout.metainfo.xml
+      - install -Dm644 data/io.github.irelandqlan.Pinout.svg -t /app/share/icons/hicolor/scalable/apps/
+    sources:
+      - type: dir
+        path: ..

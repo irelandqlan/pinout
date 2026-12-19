@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3584e4"/>
+      <stop offset="100%" stop-color="#1a5fb4"/>
+    </linearGradient>
+    <linearGradient id="shell" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3d3846"/>
+      <stop offset="100%" stop-color="#241f31"/>
+    </linearGradient>
+  </defs>
+  <!-- Rounded GNOME squircle base -->
+  <rect x="12" y="16" width="104" height="100" rx="22" fill="#133d78"/>
+  <rect x="12" y="12" width="104" height="100" rx="22" fill="url(#bg)"/>
+  <!-- USB-C receptacle outline -->
+  <rect x="26" y="42" width="76" height="40" rx="20" fill="url(#shell)" stroke="#ffffff" stroke-opacity="0.35" stroke-width="2.5"/>
+  <!-- Inner tongue -->
+  <rect x="38" y="59" width="52" height="6" rx="3" fill="#191622"/>
+  <!-- Top & bottom contact pins -->
+  <g fill="#f6d32d">
+    <rect x="42" y="51" width="5" height="6" rx="1.5"/>
+    <rect x="51" y="51" width="5" height="6" rx="1.5"/>
+    <rect x="60" y="51" width="8" height="6" rx="1.5" fill="#57e389"/>
+    <rect x="72" y="51" width="5" height="6" rx="1.5"/>
+    <rect x="81" y="51" width="5" height="6" rx="1.5"/>
+    <rect x="42" y="67" width="5" height="6" rx="1.5"/>
+    <rect x="51" y="67" width="5" height="6" rx="1.5"/>
+    <rect x="60" y="67" width="8" height="6" rx="1.5" fill="#57e389"/>
+    <rect x="72" y="67" width="5" height="6" rx="1.5"/>
+    <rect x="81" y="67" width="5" height="6" rx="1.5"/>
+  </g>
+  <!-- Subtle pinout trace lines below receptacle -->
+  <g stroke="#ffffff" stroke-opacity="0.7" stroke-width="2.5" stroke-linecap="round" fill="none">
+    <path d="M44 84 V94"/>
+    <path d="M64 84 V98"/>
+    <path d="M84 84 V94"/>
+  </g>
+  <circle cx="44" cy="96" r="3" fill="#f6d32d"/>
+  <circle cx="64" cy="99" r="3" fill="#57e389"/>
+  <circle cx="84" cy="96" r="3" fill="#f6d32d"/>
+</svg>

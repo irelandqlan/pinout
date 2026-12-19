@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Pinout
+Comment=Inspect USB, USB-C PD, Thunderbolt, Display, Network, Audio, and Storage ports
+Exec=pinout
+Icon=io.github.irelandqlan.Pinout
+Terminal=false
+Type=Application
+Categories=System;Utility;HardwareSettings;
+Keywords=USB;USB-C;Thunderbolt;Display;HDMI;DisplayPort;NVMe;SATA;Ethernet;Audio;Ports;
+StartupNotify=true
+DBusActivatable=false

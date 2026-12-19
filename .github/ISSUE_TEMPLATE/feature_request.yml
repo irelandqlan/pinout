@@ -1,0 +1,31 @@
+name: Feature Request
+description: Suggest a new hardware port view, diagnostic, or improvement for Pinout
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: Have an idea to make Pinout better? Check open issues first in case it's already planned!
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What would you like to see?
+      description: Describe the feature or improvement.
+    validations:
+      required: true
+
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Why would this be useful?
+      description: What problem does it solve, or how would you use it?
+    validations:
+      required: false
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Additional context
+      description: Relevant sysfs/procfs paths, example hardware, or mockups.
+    validations:
+      required: false

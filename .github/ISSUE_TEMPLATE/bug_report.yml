@@ -1,0 +1,63 @@
+name: Bug Report
+description: Report a crash, visual glitch, or incorrect hardware readout
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for taking the time to report a bug! Please fill out what you can below.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: How can we trigger this?
+      placeholder: |
+        1. Open Pinout
+        2. Go to ...
+        3. Click ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install-method
+    attributes:
+      label: Installation method
+      options:
+        - Flatpak (.flatpak bundle)
+        - Native build (cargo / from source)
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Pinout version
+      placeholder: e.g. 0.1.0 or commit hash
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: OS, Kernel & Hardware
+      placeholder: e.g. Fedora 45 / kernel 7.3 / ASUS X570
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs, screenshots, or `--dump-markdown` output
+      description: Paste any terminal output, crash logs, or `pinout --dump-markdown` output (review for serial numbers if you prefer to redact them).
+      render: shell
+    validations:
+      required: false

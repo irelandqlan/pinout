@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.irelandqlan.Pinout</id>
+  <name>Pinout</name>
+  <summary>Deep hardware port and cable inspector for Linux</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>
+      Pinout inspects connected devices and open physical ports across your Linux system
+      with a native GTK4 and Libadwaita interface.
+    </p>
+    <ul>
+      <li>USB host controllers, physical sockets, speeds, lanes, power budgets, drivers, and descriptors</li>
+      <li>USB-C Power Delivery telemetry, PDOs, cable E-Markers, Alt Modes, and Thunderbolt/USB4 links</li>
+      <li>Connected and unplugged Display outputs with full EDID 1.4 and CTA-861 parsing</li>
+      <li>Wired/wireless network ports, 3.5mm/optical audio jacks, M.2/NVMe PCIe routes, and SATA ports</li>
+      <li>Live hotplug timeline, automatic bottleneck diagnostics, and Markdown/JSON export</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.irelandqlan.Pinout.desktop</launchable>
+  <provides>
+    <binary>pinout</binary>
+  </provides>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="0.1.0" date="2026-12-18" />
+  </releases>
+</component>
