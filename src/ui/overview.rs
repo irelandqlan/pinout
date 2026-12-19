@@ -56,7 +56,23 @@ impl OverviewView {
         clear_box(&self.content);
         let summary = snapshot.summary();
 
-        // 1. Top Summary Stat Cards (responsive FlowBox: 4 across -> 2x2 -> 1 col, non-clickable)
+        // Compute open physical USB socket counts once for both the top card and Available Open Ports.
+        let mut open_usb3 = 0usize;
+        let mut open_usb2 = 0usize;
+        for ctrl in &snapshot.usb_controllers {
+            for p in &ctrl.physical_ports {
+                if p.device.is_none() && p.connect_type != "not used" {
+                    if p.max_speed_mbps.unwrap_or(0) >= 5000 {
+                        open_usb3 += 1;
+                    } else {
+                        open_usb2 += 1;
+                    }
+                }
+            }
+        }
+        let open_usb_total = open_usb3 + open_usb2;
+
+        // 1. Top Summary Stat Cards (consistent 4-card row -> 2x2 -> 1 col)
         let cards_flow = FlowBox::builder()
             .homogeneous(true)
             .selection_mode(SelectionMode::None)
@@ -82,10 +98,20 @@ impl OverviewView {
                 "USB DEVICES",
                 &summary.usb_devices_connected.to_string(),
                 &format!(
-                    "{} occupied • {} open • {} mA",
-                    summary.usb_ports_occupied, summary.usb_ports_empty, summary.total_usb_power_ma
+                    "{} occupied • {} mA",
+                    summary.usb_ports_occupied, summary.total_usb_power_ma
                 ),
             ),
+        );
+
+        let open_usb_card_sub = if open_usb_total == 0 {
+            "All sockets occupied".to_string()
+        } else {
+            format!("{open_usb3} USB 3.x • {open_usb2} USB 2.0")
+        };
+        add_stat_card(
+            &cards_flow,
+            stat_card("OPEN USB SOCKETS", &open_usb_total.to_string(), &open_usb_card_sub),
         );
 
         add_stat_card(
@@ -99,54 +125,6 @@ impl OverviewView {
                 ),
             ),
         );
-
-        let (third_title, third_value, third_sub) = if summary.typec_ports > 0 {
-            let mut sub = format!(
-                "{} active • {} open (kernel-reported)",
-                summary.typec_connected,
-                summary.typec_ports.saturating_sub(summary.typec_connected)
-            );
-            if summary.thunderbolt_devices > 0 {
-                sub.push_str(&format!(" • {} TB/USB4", summary.thunderbolt_devices));
-            }
-            (
-                if summary.thunderbolt_devices > 0 {
-                    "TYPE-C PD & TB"
-                } else {
-                    "TYPE-C PD PORTS"
-                },
-                format!("{} / {}", summary.typec_connected, summary.typec_ports),
-                sub,
-            )
-        } else if summary.thunderbolt_devices > 0 {
-            let n = summary.thunderbolt_devices;
-            let noun = plural(n, "controller or device", "controllers or devices");
-            (
-                "THUNDERBOLT / USB4",
-                n.to_string(),
-                format!("{n} {noun} detected"),
-            )
-        } else if summary.network_total > 0 {
-            (
-                "NETWORK & STORAGE",
-                format!("{} / {}", summary.network_connected, summary.network_total),
-                format!(
-                    "{} SATA • {} NVMe",
-                    summary.sata_connected, summary.nvme_count
-                ),
-            )
-        } else {
-            let drives = summary.sata_connected + summary.nvme_count;
-            (
-                "STORAGE DRIVES",
-                drives.to_string(),
-                format!(
-                    "{} SATA • {} NVMe",
-                    summary.sata_connected, summary.nvme_count
-                ),
-            )
-        };
-        add_stat_card(&cards_flow, stat_card(third_title, &third_value, &third_sub));
 
         let diag_total = summary.critical_count + summary.warning_count + summary.info_count;
         let diag_value = match diag_total {
@@ -324,20 +302,6 @@ impl OverviewView {
             .description("Summary of unused physical sockets (view full details in the USB and Displays tabs)")
             .build();
 
-        let mut open_usb3 = 0usize;
-        let mut open_usb2 = 0usize;
-        for ctrl in &snapshot.usb_controllers {
-            for p in &ctrl.physical_ports {
-                if p.device.is_none() && p.connect_type != "not used" {
-                    if p.max_speed_mbps.unwrap_or(0) >= 5000 {
-                        open_usb3 += 1;
-                    } else {
-                        open_usb2 += 1;
-                    }
-                }
-            }
-        }
-        let open_usb_total = open_usb3 + open_usb2;
         let usb_open_sub = if open_usb_total == 0 {
             "All physical USB ports are currently occupied".to_string()
         } else {
