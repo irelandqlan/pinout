@@ -69,6 +69,7 @@ pub struct UsbView {
     btn_all: CheckButton,
     filter: Rc<RefCell<UsbFilter>>,
     items: Rc<RefCell<Vec<UsbItemKey>>>,
+    selected_id: Rc<RefCell<Option<String>>>,
     snapshot: Rc<RefCell<Option<Rc<SystemSnapshot>>>>,
 }
 
@@ -185,10 +186,12 @@ impl UsbView {
 
         let filter = Rc::new(RefCell::new(UsbFilter::All));
         let items: Rc<RefCell<Vec<UsbItemKey>>> = Rc::new(RefCell::new(Vec::new()));
+        let selected_id: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
         let snapshot: Rc<RefCell<Option<Rc<SystemSnapshot>>>> = Rc::new(RefCell::new(None));
 
         {
             let items_ref = Rc::clone(&items);
+            let sel_ref = Rc::clone(&selected_id);
             let snap_ref = Rc::clone(&snapshot);
             let detail_ref = detail_box.clone();
             let content_page_ref = content_page.clone();
@@ -207,6 +210,7 @@ impl UsbView {
                 };
                 let items_borrow = items_ref.borrow();
                 if let Some(item) = items_borrow.get(idx as usize) {
+                    *sel_ref.borrow_mut() = usb_item_stable_id(snap, item);
                     content_page_ref.set_title(&usb_item_title(snap, item));
                     render_usb_detail(&detail_ref, snap, item, &rename_ref);
                 }
@@ -226,6 +230,7 @@ impl UsbView {
             let search_c = search.clone();
             let filter_c = Rc::clone(&filter);
             let items_c = Rc::clone(&items);
+            let sel_c = Rc::clone(&selected_id);
             let snap_c = Rc::clone(&snapshot);
             move || {
                 if let Some(snap) = snap_c.borrow().as_deref() {
@@ -236,6 +241,7 @@ impl UsbView {
                         &search_c.text(),
                         *filter_c.borrow(),
                         &items_c,
+                        &sel_c,
                     );
                 }
             }
@@ -282,6 +288,7 @@ impl UsbView {
             btn_all,
             filter,
             items,
+            selected_id,
             snapshot,
         }
     }
@@ -298,6 +305,7 @@ impl UsbView {
             &search_text,
             current_filter,
             &self.items,
+            &self.selected_id,
         );
     }
 
@@ -316,6 +324,7 @@ impl UsbView {
                     "",
                     UsbFilter::All,
                     &self.items,
+                    &self.selected_id,
                 );
             }
         }
@@ -355,6 +364,30 @@ impl UsbView {
     }
 }
 
+fn usb_item_stable_id(snap: &SystemSnapshot, item: &UsbItemKey) -> Option<String> {
+    match item {
+        UsbItemKey::TypeC(idx) => snap.typec_ports.get(*idx).map(|p| format!("typec:{}", p.name)),
+        UsbItemKey::Thunderbolt(idx) => snap
+            .thunderbolt_devices
+            .get(*idx)
+            .map(|tb| format!("tb:{}", tb.sys_name)),
+        UsbItemKey::Controller(idx) => snap
+            .usb_controllers
+            .get(*idx)
+            .map(|c| format!("ctrl:{}", c.pci_address)),
+        UsbItemKey::Device { device, .. } => Some(format!("dev:{}", device.sys_name)),
+        UsbItemKey::EmptyPhysicalPort { ctrl_idx, phys_idx } => snap
+            .usb_controllers
+            .get(*ctrl_idx)
+            .and_then(|c| c.physical_ports.get(*phys_idx))
+            .map(|p| format!("phys:{}", p.storage_key)),
+        UsbItemKey::EmptyHubPort { hub, port_idx } => hub
+            .ports
+            .get(*port_idx)
+            .map(|p| format!("hubport:{}", p.id)),
+    }
+}
+
 fn rebuild_usb_list(
     list: &ListBox,
     detail_box: &GtkBox,
@@ -362,7 +395,9 @@ fn rebuild_usb_list(
     query: &str,
     filter: UsbFilter,
     items_store: &Rc<RefCell<Vec<UsbItemKey>>>,
+    selected_id: &Rc<RefCell<Option<String>>>,
 ) {
+    let prev_selected = selected_id.borrow().clone();
     clear_listbox(list);
     let mut new_items = Vec::new();
     let q = query.trim().to_ascii_lowercase();
@@ -460,13 +495,20 @@ fn rebuild_usb_list(
         }
     }
 
-    let select_idx = new_items
-        .iter()
-        .position(|it| {
-            matches!(
-                it,
-                UsbItemKey::Device { .. } | UsbItemKey::TypeC(_) | UsbItemKey::Thunderbolt(_)
-            )
+    let select_idx = prev_selected
+        .as_deref()
+        .and_then(|prev| {
+            new_items
+                .iter()
+                .position(|it| usb_item_stable_id(snap, it).as_deref() == Some(prev))
+        })
+        .or_else(|| {
+            new_items.iter().position(|it| {
+                matches!(
+                    it,
+                    UsbItemKey::Device { .. } | UsbItemKey::TypeC(_) | UsbItemKey::Thunderbolt(_)
+                )
+            })
         })
         .unwrap_or(0);
     let has_items = !new_items.is_empty();

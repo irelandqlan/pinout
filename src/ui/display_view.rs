@@ -17,6 +17,7 @@ pub struct DisplayView {
     pub content_page: adw::NavigationPage,
     list: ListBox,
     detail_box: GtkBox,
+    selected_id: Rc<RefCell<Option<String>>>,
     snapshot: Rc<RefCell<Option<Rc<SystemSnapshot>>>>,
 }
 
@@ -74,10 +75,12 @@ impl DisplayView {
         split_view.set_sidebar(Some(&sidebar_page));
         split_view.set_content(Some(&content_page));
 
+        let selected_id: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
         let snapshot: Rc<RefCell<Option<Rc<SystemSnapshot>>>> = Rc::new(RefCell::new(None));
 
         {
             let snap_ref = Rc::clone(&snapshot);
+            let sel_ref = Rc::clone(&selected_id);
             let detail_ref = detail_box.clone();
             let content_page_ref = content_page.clone();
             list.connect_row_selected(move |_, row| {
@@ -91,6 +94,7 @@ impl DisplayView {
                 if let Some(snap) = snap_ref.borrow().as_deref()
                     && let Some(port) = snap.display_ports.get(idx as usize)
                 {
+                    *sel_ref.borrow_mut() = Some(port.id.clone());
                     content_page_ref.set_title(&port.connector_name);
                     render_display_detail(&detail_ref, port);
                 }
@@ -109,11 +113,13 @@ impl DisplayView {
             content_page,
             list,
             detail_box,
+            selected_id,
             snapshot,
         }
     }
 
     pub fn update(&self, snapshot: Rc<SystemSnapshot>) {
+        let prev_selected = self.selected_id.borrow().clone();
         clear_listbox(&self.list);
         *self.snapshot.borrow_mut() = Some(Rc::clone(&snapshot));
 
@@ -193,10 +199,10 @@ impl DisplayView {
                 .build();
             self.detail_box.append(&status);
         } else {
-            let select_idx = snapshot
-                .display_ports
-                .iter()
-                .position(|d| d.connected)
+            let select_idx = prev_selected
+                .as_deref()
+                .and_then(|id| snapshot.display_ports.iter().position(|d| d.id == id))
+                .or_else(|| snapshot.display_ports.iter().position(|d| d.connected))
                 .unwrap_or(0);
             if let Some(row) = self.list.row_at_index(select_idx as i32) {
                 self.list.select_row(Some(&row));
