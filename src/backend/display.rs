@@ -64,6 +64,7 @@ pub fn scan_display_ports_from(drm_root: &Path) -> Vec<DisplayPort> {
             id,
             connector_type,
             connector_name,
+            nickname: None,
             card_name,
             gpu_pci_address,
             gpu_name,

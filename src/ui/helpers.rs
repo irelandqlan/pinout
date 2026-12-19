@@ -113,7 +113,7 @@ pub fn info_button(heading: &str, body: &str) -> Button {
 }
 
 /// Symbolic edit icon button (`document-edit-symbolic`) that opens a native `AdwAlertDialog`
-/// to set or clear a persistent custom nickname for a physical USB port.
+/// to set or clear a persistent custom nickname for a port.
 pub fn rename_port_button(
     storage_key: String,
     default_label: String,
@@ -122,7 +122,7 @@ pub fn rename_port_button(
 ) -> Button {
     let btn = Button::builder()
         .icon_name("document-edit-symbolic")
-        .tooltip_text("Rename physical port")
+        .tooltip_text("Rename port")
         .valign(Align::Center)
         .build();
     btn.add_css_class("flat");
@@ -130,13 +130,13 @@ pub fn rename_port_button(
 
     btn.connect_clicked(move |b| {
         let entry = Entry::builder()
-            .placeholder_text(format!("e.g. Rear Teal USB-A ({default_label})"))
+            .placeholder_text(format!("e.g. Left Monitor / Desk Port ({default_label})"))
             .text(current_nickname.as_deref().unwrap_or(""))
             .activates_default(true)
             .build();
 
         let dialog = adw::AlertDialog::builder()
-            .heading("Rename Physical Port")
+            .heading("Rename Port")
             .body(format!(
                 "Set a custom label for {default_label}. Leave blank to restore the default name."
             ))

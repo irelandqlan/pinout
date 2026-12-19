@@ -300,8 +300,9 @@ impl OverviewView {
                     .map(|in_| format!(" • {in_:.1}\""))
                     .unwrap_or_default();
 
+                let label = d.nickname.as_deref().unwrap_or(&d.connector_name);
                 let row = adw::ActionRow::builder()
-                    .title(esc(&format!("{} — {monitor}", d.connector_name)))
+                    .title(esc(&format!("{label} — {monitor}")))
                     .subtitle(esc(&format!("{} • {mode}{size}", d.connector_type)))
                     .activatable(true)
                     .build();

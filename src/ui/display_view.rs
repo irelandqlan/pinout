@@ -1,6 +1,7 @@
 use crate::backend::model::{DisplayPort, SystemSnapshot, plural};
 use crate::ui::helpers::{
     badge_wrap_box, clear_box, clear_listbox, esc, kv_row, kv_row_mono, pill_label,
+    rename_port_button,
 };
 use gtk4::prelude::*;
 use gtk4::{
@@ -22,7 +23,8 @@ pub struct DisplayView {
 }
 
 impl DisplayView {
-    pub fn new() -> Self {
+    pub fn new(on_rename_port: impl Fn(String, Option<String>) + 'static) -> Self {
+        let on_rename_port: Rc<dyn Fn(String, Option<String>)> = Rc::new(on_rename_port);
         let split_view = adw::NavigationSplitView::builder()
             .min_sidebar_width(240.0)
             .max_sidebar_width(360.0)
@@ -83,6 +85,7 @@ impl DisplayView {
             let sel_ref = Rc::clone(&selected_id);
             let detail_ref = detail_box.clone();
             let content_page_ref = content_page.clone();
+            let rename_ref = Rc::clone(&on_rename_port);
             list.connect_row_selected(move |_, row| {
                 let Some(row) = row else {
                     return;
@@ -95,8 +98,12 @@ impl DisplayView {
                     && let Some(port) = snap.display_ports.get(idx as usize)
                 {
                     *sel_ref.borrow_mut() = Some(port.id.clone());
-                    content_page_ref.set_title(&port.connector_name);
-                    render_display_detail(&detail_ref, port);
+                    let title = port
+                        .nickname
+                        .as_deref()
+                        .unwrap_or(&port.connector_name);
+                    content_page_ref.set_title(title);
+                    render_display_detail(&detail_ref, port, &rename_ref);
                 }
             });
         }
@@ -134,6 +141,7 @@ impl DisplayView {
             let text = GtkBox::new(Orientation::Vertical, 2);
             text.set_hexpand(true);
 
+            let label = port.nickname.as_deref().unwrap_or(&port.connector_name);
             let title_str = if port.connected {
                 let mon = port
                     .edid
@@ -141,9 +149,9 @@ impl DisplayView {
                     .and_then(|e| e.model_name.clone())
                     .or_else(|| port.edid.as_ref().map(|e| e.manufacturer_name.clone()))
                     .unwrap_or_else(|| "Connected Display".to_string());
-                format!("{} — {mon}", port.connector_name)
+                format!("{label} — {mon}")
             } else {
-                format!("{} ({})", port.connector_name, port.connector_type)
+                format!("{label} ({})", port.connector_type)
             };
 
             let title = Label::new(Some(&title_str));
@@ -226,7 +234,11 @@ impl DisplayView {
     }
 }
 
-fn render_display_detail(detail_box: &GtkBox, port: &DisplayPort) {
+fn render_display_detail(
+    detail_box: &GtkBox,
+    port: &DisplayPort,
+    on_rename_port: &Rc<dyn Fn(String, Option<String>)>,
+) {
     clear_box(detail_box);
 
     // Hero card
@@ -234,6 +246,7 @@ fn render_display_detail(detail_box: &GtkBox, port: &DisplayPort) {
     hero.add_css_class("card");
     hero.add_css_class("card-padded");
 
+    let label = port.nickname.as_deref().unwrap_or(&port.connector_name);
     let heading = if port.connected {
         let mon = port
             .edid
@@ -246,9 +259,9 @@ fn render_display_detail(detail_box: &GtkBox, port: &DisplayPort) {
                 )
             })
             .unwrap_or_else(|| "Connected Display".to_string());
-        format!("{} — {mon}", port.connector_name)
+        format!("{label} — {mon}")
     } else {
-        format!("{} — Unplugged Port", port.connector_name)
+        format!("{label} — Unplugged Port")
     };
 
     let title = Label::new(Some(&heading));
@@ -284,6 +297,17 @@ fn render_display_detail(detail_box: &GtkBox, port: &DisplayPort) {
     let port_grp = adw::PreferencesGroup::builder()
         .title(esc("Port & Output Interface"))
         .build();
+    let label_row = kv_row(
+        "Port Label",
+        port.nickname.as_deref().unwrap_or(&port.connector_name),
+    );
+    label_row.add_suffix(&rename_port_button(
+        format!("display:{}", port.id),
+        port.connector_name.clone(),
+        port.nickname.clone(),
+        Rc::clone(on_rename_port),
+    ));
+    port_grp.add(&label_row);
     port_grp.add(&kv_row("Connector", &port.connector_name));
     port_grp.add(&kv_row("Connector Type", &port.connector_type));
     port_grp.add(&kv_row("Connection Status", &port.status));

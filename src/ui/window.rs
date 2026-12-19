@@ -86,20 +86,38 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
         PortStore::load()
     }));
 
-    let usb_view = {
+    let on_rename: Rc<dyn Fn(String, Option<String>)> = {
         let hook_c = Rc::clone(&refresh_hook);
         let store_c = Rc::clone(&port_store);
-        Rc::new(UsbView::new(move |storage_key, nickname| {
+        Rc::new(move |storage_key: String, nickname: Option<String>| {
             if !demo_mode {
                 store_c.borrow_mut().set_nickname(&storage_key, nickname);
             }
+            let mask = if storage_key.starts_with("display:") {
+                ScanMask::DISPLAY
+            } else if storage_key.starts_with("net:") || storage_key.starts_with("sata:") {
+                ScanMask::PORTS
+            } else {
+                ScanMask::USB
+            };
             if let Some(cb) = hook_c.borrow().as_ref() {
-                cb(ScanMask::USB, false);
+                cb(mask, false);
             }
-        }))
+        })
     };
-    let display_view = Rc::new(DisplayView::new());
-    let ports_view = Rc::new(PortsView::new());
+
+    let usb_view = {
+        let r = Rc::clone(&on_rename);
+        Rc::new(UsbView::new(move |k, n| r(k, n)))
+    };
+    let display_view = {
+        let r = Rc::clone(&on_rename);
+        Rc::new(DisplayView::new(move |k, n| r(k, n)))
+    };
+    let ports_view = {
+        let r = Rc::clone(&on_rename);
+        Rc::new(PortsView::new(move |k, n| r(k, n)))
+    };
     let events_view = Rc::new(EventsView::new());
 
     let overview = {

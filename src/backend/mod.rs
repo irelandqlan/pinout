@@ -99,9 +99,7 @@ pub fn rescan_snapshot(
         },
         diagnostics: Vec::new(),
     };
-    if mask.has_usb() {
-        port_store.apply_and_record(&mut snapshot);
-    }
+    port_store.apply_and_record(&mut snapshot);
     snapshot.diagnostics = diagnostics::analyze_snapshot(&snapshot);
     snapshot
 }

@@ -81,6 +81,7 @@ pub fn scan_network_ports_from(net_root: &Path) -> Vec<NetworkPort> {
 
         ports.push(NetworkPort {
             interface_name: iface,
+            nickname: None,
             is_wireless,
             kind_label,
             connected,
@@ -529,6 +530,7 @@ pub fn scan_sata_ports_from(port_root: &Path, link_root: &Path) -> Vec<SataPort>
 
         ports.push(SataPort {
             id,
+            nickname: None,
             port_no,
             connected,
             link_speed,

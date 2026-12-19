@@ -517,6 +517,8 @@ pub struct DisplayPort {
     pub id: String,              // e.g. "card2-DP-2"
     pub connector_name: String,  // e.g. "DP-2", "HDMI-A-1"
     pub connector_type: String,  // "DisplayPort", "HDMI", "eDP", "DVI", "VGA", etc.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nickname: Option<String>,
     pub card_name: String,       // e.g. "card2"
     pub gpu_pci_address: Option<String>,
     pub gpu_name: Option<String>,
@@ -573,6 +575,8 @@ pub struct EdidTiming {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NetworkPort {
     pub interface_name: String,    // e.g. "enp6s0", "wlp5s0"
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nickname: Option<String>,
     pub is_wireless: bool,
     pub kind_label: String,        // "Ethernet (RJ45)" or "Wi-Fi Adapter"
     pub connected: bool,
@@ -607,6 +611,8 @@ pub struct AudioJack {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SataPort {
     pub id: String,                // e.g. "ata3"
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nickname: Option<String>,
     pub port_no: u32,
     pub connected: bool,
     pub link_speed: Option<String>, // e.g. "6.0 Gbps"

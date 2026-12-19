@@ -1,18 +1,22 @@
 use crate::backend::model::{AudioJack, NetworkPort, NvmeSlot, SataPort, SystemSnapshot};
 use crate::backend::ports::{format_bytes, pcie_speed_to_gen};
-use crate::ui::helpers::{clear_box, esc, info_button, kv_row, kv_row_mono, pill_label};
+use crate::ui::helpers::{
+    clear_box, esc, info_button, kv_row, kv_row_mono, pill_label, rename_port_button,
+};
 use gtk4::prelude::*;
 use gtk4::{Box as GtkBox, Image, Orientation, PolicyType, ScrolledWindow};
 use libadwaita as adw;
 use libadwaita::prelude::*;
+use std::rc::Rc;
 
 pub struct PortsView {
     pub widget: ScrolledWindow,
     content: GtkBox,
+    on_rename_port: Rc<dyn Fn(String, Option<String>)>,
 }
 
 impl PortsView {
-    pub fn new() -> Self {
+    pub fn new(on_rename_port: impl Fn(String, Option<String>) + 'static) -> Self {
         let content = GtkBox::new(Orientation::Vertical, 20);
         content.set_margin_top(20);
         content.set_margin_bottom(24);
@@ -30,7 +34,11 @@ impl PortsView {
             .child(&clamp)
             .build();
 
-        Self { widget, content }
+        Self {
+            widget,
+            content,
+            on_rename_port: Rc::new(on_rename_port),
+        }
     }
 
     pub fn update(&self, snapshot: &SystemSnapshot) {
@@ -54,7 +62,7 @@ impl PortsView {
 
         if !snapshot.network_ports.is_empty() {
             self.content
-                .append(&build_network_group(&snapshot.network_ports));
+                .append(&build_network_group(&snapshot.network_ports, &self.on_rename_port));
         }
         if !snapshot.audio_jacks.is_empty() {
             self.content
@@ -66,12 +74,15 @@ impl PortsView {
         }
         if !snapshot.sata_ports.is_empty() {
             self.content
-                .append(&build_sata_group(&snapshot.sata_ports));
+                .append(&build_sata_group(&snapshot.sata_ports, &self.on_rename_port));
         }
     }
 }
 
-fn build_network_group(ports: &[NetworkPort]) -> adw::PreferencesGroup {
+fn build_network_group(
+    ports: &[NetworkPort],
+    on_rename_port: &Rc<dyn Fn(String, Option<String>)>,
+) -> adw::PreferencesGroup {
     let grp = adw::PreferencesGroup::builder()
         .title(esc("Network Ports & Adapters"))
         .description("Physical Ethernet (RJ45) ports and wireless adapters (excluding virtual/VPN interfaces)")
@@ -84,19 +95,34 @@ fn build_network_group(ports: &[NetworkPort]) -> adw::PreferencesGroup {
             (true, None) => "Up".to_string(),
             (false, _) => "Disconnected".to_string(),
         };
-        let subtitle = format!(
-            "{} • {}{}",
-            net.kind_label,
-            net.hardware_name.as_deref().unwrap_or(&net.operstate),
-            if net.connected {
-                format!(" • {speed_part}")
-            } else {
-                String::new()
-            }
-        );
+        let title_text = net.nickname.as_deref().unwrap_or(&net.interface_name);
+        let subtitle = if net.nickname.is_some() {
+            format!(
+                "{} • {} • {}{}",
+                net.interface_name,
+                net.kind_label,
+                net.hardware_name.as_deref().unwrap_or(&net.operstate),
+                if net.connected {
+                    format!(" • {speed_part}")
+                } else {
+                    String::new()
+                }
+            )
+        } else {
+            format!(
+                "{} • {}{}",
+                net.kind_label,
+                net.hardware_name.as_deref().unwrap_or(&net.operstate),
+                if net.connected {
+                    format!(" • {speed_part}")
+                } else {
+                    String::new()
+                }
+            )
+        };
 
         let exp = adw::ExpanderRow::builder()
-            .title(esc(&net.interface_name))
+            .title(esc(title_text))
             .subtitle(esc(&subtitle))
             .build();
         let net_icon = Image::from_icon_name(if net.is_wireless {
@@ -127,6 +153,17 @@ fn build_network_group(ports: &[NetworkPort]) -> adw::PreferencesGroup {
             exp.add_suffix(&pill_label("Empty", "badge-empty"));
         }
 
+        let net_label_row = kv_row(
+            "Port Label",
+            net.nickname.as_deref().unwrap_or(&net.interface_name),
+        );
+        net_label_row.add_suffix(&rename_port_button(
+            format!("net:{}", net.interface_name),
+            net.interface_name.clone(),
+            net.nickname.clone(),
+            Rc::clone(on_rename_port),
+        ));
+        exp.add_row(&net_label_row);
         exp.add_row(&kv_row("Status", &net.operstate));
         if let Some(spd) = net.speed_mbps {
             let speed_row = kv_row("Link Speed", &format!("{spd} Mbps"));
@@ -384,7 +421,10 @@ fn build_nvme_group(slots: &[NvmeSlot]) -> adw::PreferencesGroup {
     grp
 }
 
-fn build_sata_group(ports: &[SataPort]) -> adw::PreferencesGroup {
+fn build_sata_group(
+    ports: &[SataPort],
+    on_rename_port: &Rc<dyn Fn(String, Option<String>)>,
+) -> adw::PreferencesGroup {
     let connected = ports.iter().filter(|p| p.connected).count();
     let empty = ports.len().saturating_sub(connected);
     let grp = adw::PreferencesGroup::builder()
@@ -395,6 +435,7 @@ fn build_sata_group(ports: &[SataPort]) -> adw::PreferencesGroup {
         .build();
 
     for p in ports {
+        let default_label = format!("SATA Port {} ({})", p.port_no, p.id);
         if p.connected {
             let model = p.model.as_deref().unwrap_or("Connected SATA Drive");
             let cap = p
@@ -402,13 +443,22 @@ fn build_sata_group(ports: &[SataPort]) -> adw::PreferencesGroup {
                 .map(|b| format!(" • {}", format_bytes(b)))
                 .unwrap_or_default();
             let spd = p.link_speed.as_deref().unwrap_or("Connected");
-            let subtitle = format!(
-                "{} • {}{cap}",
-                p.id,
-                p.device_node.as_deref().unwrap_or("device")
-            );
+            let title_text = p.nickname.as_deref().unwrap_or(model);
+            let subtitle = if p.nickname.is_some() {
+                format!(
+                    "{model} • {} • {}{cap}",
+                    p.id,
+                    p.device_node.as_deref().unwrap_or("device")
+                )
+            } else {
+                format!(
+                    "{} • {}{cap}",
+                    p.id,
+                    p.device_node.as_deref().unwrap_or("device")
+                )
+            };
             let exp = adw::ExpanderRow::builder()
-                .title(esc(model))
+                .title(esc(title_text))
                 .subtitle(esc(&subtitle))
                 .build();
             let sata_icon = Image::from_icon_name("drive-harddisk-symbolic");
@@ -416,6 +466,14 @@ fn build_sata_group(ports: &[SataPort]) -> adw::PreferencesGroup {
             exp.add_prefix(&sata_icon);
             exp.add_suffix(&pill_label(spd, "speed-5g"));
 
+            let label_row = kv_row("Port Label", p.nickname.as_deref().unwrap_or(&default_label));
+            label_row.add_suffix(&rename_port_button(
+                format!("sata:{}", p.id),
+                default_label,
+                p.nickname.clone(),
+                Rc::clone(on_rename_port),
+            ));
+            exp.add_row(&label_row);
             exp.add_row(&kv_row("Port ID", &p.id));
             exp.add_row(&kv_row("Link Speed", spd));
             if let Some(cap_bytes) = p.capacity_bytes {
@@ -432,13 +490,25 @@ fn build_sata_group(ports: &[SataPort]) -> adw::PreferencesGroup {
             }
             grp.add(&exp);
         } else {
+            let title_text = p.nickname.as_deref().unwrap_or(&default_label);
+            let sub_text = if p.nickname.is_some() {
+                format!("{} • No drive attached", p.id)
+            } else {
+                "No drive attached".to_string()
+            };
             let row = adw::ActionRow::builder()
-                .title(esc(&format!("SATA Port {} ({})", p.port_no, p.id)))
-                .subtitle("No drive attached")
+                .title(esc(title_text))
+                .subtitle(esc(&sub_text))
                 .build();
             let sata_icon = Image::from_icon_name("drive-harddisk-symbolic");
             sata_icon.add_css_class("dim-label");
             row.add_prefix(&sata_icon);
+            row.add_suffix(&rename_port_button(
+                format!("sata:{}", p.id),
+                default_label,
+                p.nickname.clone(),
+                Rc::clone(on_rename_port),
+            ));
             row.add_suffix(&pill_label("Empty", "badge-empty"));
             grp.add(&row);
         }

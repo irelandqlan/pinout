@@ -796,6 +796,7 @@ fn demo_thunderbolt_devices() -> Vec<ThunderboltDevice> {
 fn demo_display_ports() -> Vec<DisplayPort> {
     vec![
         DisplayPort {
+            nickname: None,
             id: "card1-DP-1".to_string(),
             connector_name: "DP-1".to_string(),
             connector_type: "DisplayPort".to_string(),
@@ -846,6 +847,7 @@ fn demo_display_ports() -> Vec<DisplayPort> {
             }),
         },
         DisplayPort {
+            nickname: None,
             id: "card1-DP-2".to_string(),
             connector_name: "DP-2".to_string(),
             connector_type: "DisplayPort".to_string(),
@@ -892,6 +894,7 @@ fn demo_display_ports() -> Vec<DisplayPort> {
             }),
         },
         DisplayPort {
+            nickname: None,
             id: "card1-HDMI-A-1".to_string(),
             connector_name: "HDMI-A-1".to_string(),
             connector_type: "HDMI".to_string(),
@@ -908,6 +911,7 @@ fn demo_display_ports() -> Vec<DisplayPort> {
             edid: None,
         },
         DisplayPort {
+            nickname: None,
             id: "card1-HDMI-A-2".to_string(),
             connector_name: "HDMI-A-2".to_string(),
             connector_type: "HDMI".to_string(),
@@ -929,6 +933,7 @@ fn demo_display_ports() -> Vec<DisplayPort> {
 fn demo_network_ports() -> Vec<NetworkPort> {
     vec![
         NetworkPort {
+            nickname: None,
             interface_name: "enp6s0".to_string(),
             is_wireless: false,
             kind_label: "Ethernet (RJ45)".to_string(),
@@ -944,6 +949,7 @@ fn demo_network_ports() -> Vec<NetworkPort> {
             sysfs_path: "/sys/class/net/enp6s0".to_string(),
         },
         NetworkPort {
+            nickname: None,
             interface_name: "wlp5s0".to_string(),
             is_wireless: true,
             kind_label: "Wi-Fi Adapter".to_string(),
@@ -1101,6 +1107,7 @@ fn demo_nvme_slots() -> Vec<NvmeSlot> {
 fn demo_sata_ports() -> Vec<SataPort> {
     vec![
         SataPort {
+            nickname: None,
             id: "ata1".to_string(),
             port_no: 1,
             connected: true,
@@ -1113,6 +1120,7 @@ fn demo_sata_ports() -> Vec<SataPort> {
             sysfs_path: "/sys/class/ata_port/ata1".to_string(),
         },
         SataPort {
+            nickname: None,
             id: "ata2".to_string(),
             port_no: 2,
             connected: true,
@@ -1125,6 +1133,7 @@ fn demo_sata_ports() -> Vec<SataPort> {
             sysfs_path: "/sys/class/ata_port/ata2".to_string(),
         },
         SataPort {
+            nickname: None,
             id: "ata3".to_string(),
             port_no: 3,
             connected: false,
@@ -1137,6 +1146,7 @@ fn demo_sata_ports() -> Vec<SataPort> {
             sysfs_path: "/sys/class/ata_port/ata3".to_string(),
         },
         SataPort {
+            nickname: None,
             id: "ata4".to_string(),
             port_no: 4,
             connected: false,

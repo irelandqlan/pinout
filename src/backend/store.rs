@@ -104,6 +104,20 @@ impl PortStore {
             }
         }
 
+        // Hydrate Display, Network, and SATA port nicknames
+        for disp in &mut snapshot.display_ports {
+            let key = format!("display:{}", disp.id);
+            disp.nickname = self.ports.get(&key).and_then(|a| a.nickname.clone());
+        }
+        for net in &mut snapshot.network_ports {
+            let key = format!("net:{}", net.interface_name);
+            net.nickname = self.ports.get(&key).and_then(|a| a.nickname.clone());
+        }
+        for sata in &mut snapshot.sata_ports {
+            let key = format!("sata:{}", sata.id);
+            sata.nickname = self.ports.get(&key).and_then(|a| a.nickname.clone());
+        }
+
         if dirty {
             self.save();
         }
