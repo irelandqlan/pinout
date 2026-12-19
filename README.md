@@ -27,11 +27,11 @@
   </a>
 </div>
 
-Pinout shows what is plugged into your computer and which ports are still open. It is inspired by *whatcable-linux* and built with Rust, GTK4, and Libadwaita.
+Pinout shows which ports on your system are open, closed, what's plugged into them, and what they support. Basically everything exposed by the Linux kernel.
 
 ## Features
 
-- **Overview**: Summary cards, bottleneck checks, and quick links to connected devices and open ports.
+- **Overview**: Summary cards, bottleneck checks (not cpu/gpu, system specs aren't covered by this app), and quick links to connected devices and open ports.
 - **USB Ports**: Merges paired USB 2.0 and 3.x peer ports into single sockets. Includes search, filters (`All`, `Connected`, `Empty`, `Hubs`, `USB-C & TB`), persistent port nicknames, and verified max speeds.
 - **USB-C & Thunderbolt**: Live power telemetry (V/A/W), roles, PDOs, cable E-Marker ratings, Alt Modes, and TB/USB4 link speeds.
 - **Displays**: Connected and unplugged outputs across all GPUs with EDID 1.4 / CTA-861 details (model, size, native timing, bit depth, HDR, modes).
@@ -42,7 +42,6 @@ Pinout shows what is plugged into your computer and which ports are still open. 
   - SATA ports with drive info, link speed, and NCQ queue depth.
 - **Live Events**: Real-time hotplug log via Linux `NETLINK_KOBJECT_UEVENT`.
 - **Export & CLI**: Copy or save Markdown/JSON reports from the app, or dump them headlessly with `--dump-markdown` and `--dump-json`.
-- **Demo Mode**: Run with `--demo` for simulated data across all tabs (handy for screenshots).
 - **Adaptive Layout**: Works down to narrow (`360px`) windows with collapsible split views and a bottom switcher bar.
 
 ## Installation
@@ -63,7 +62,7 @@ just flatpak-build
 just flatpak-run
 ```
 
-> **Permissions:** Pinout reads `/sys`, `/proc/asound`, `NETLINK_KOBJECT_UEVENT`, and host `usb.ids` / `pci.ids`, so the Flatpak uses `--device=all`, `--share=network`, and `--filesystem=host:ro`. It is distributed via GitHub Releases rather than Flathub.
+> **Permissions:** Pinout reads `/sys`, `/proc/asound`, `NETLINK_KOBJECT_UEVENT`, and host `usb.ids` / `pci.ids`, so the Flatpak uses `--device=all`, `--share=network`, and `--filesystem=host:ro`.
 
 ### Native (Fedora)
 
@@ -88,11 +87,11 @@ Linux kernel drivers do not expose everything about physical ports:
 
 - **Per-port speed caps & connector shapes**: On non-UCSI ports, Linux only reports the host controller's max speed (not motherboard retimer limits or Type-A vs. Type-C wiring). Pinout works around this by saving the highest speed observed per port in `~/.local/share/pinout/ports.json` and letting you nickname ports.
 - **Proprietary charging**: Resistor-based USB charging above the standard spec limit is not visible to Linux.
-- **Missing hardware**: On desktops without `/sys/class/typec` or Thunderbolt controllers, those items are hidden from the USB tab unless using `--demo`.
 
-## Tech Stack
+## Architecture
 
-- Rust, GTK4, Libadwaita
+- **Language**: [Rust](https://www.rust-lang.org/)
+- **UI**: [GTK4](https://gtk.org/) + [Libadwaita](https://gnome.pages.gitlab.gnome.org/libadwaita/)
 - Direct Linux `sysfs`, `/proc/asound`, `NETLINK_KOBJECT_UEVENT` (`libc`), pure-Rust EDID/descriptor/VDO parsers
 - `serde`, `serde_json`, `chrono`
 
@@ -102,4 +101,4 @@ Licensed under the [MIT License](LICENSE). Contributions are welcome; see [CONTR
 
 ## AI Disclosure
 
-AI was used heavily to write this project. Pinout only reads local hardware metadata (no network requests, accounts, or telemetry), and the codebase is small enough to read and audit in `src/`.
+Like some of my other projects, yes, AI was used throughout development. Pinout only reads local hardware metadata (no network requests, accounts, or telemetry), and the codebase is small enough to read and audit in `src/`. Feel free to not use the project if any of this is a dealbreaker. And if not, PLEASE report any bugs you encounter as issues!
