@@ -9,7 +9,6 @@ use crate::ui::events_view::EventsView;
 use crate::ui::helpers::esc;
 use crate::ui::overview::OverviewView;
 use crate::ui::ports_view::PortsView;
-use crate::ui::typec_view::TypeCView;
 use crate::ui::usb_view::UsbView;
 use gtk4::prelude::*;
 use gtk4::{gio, glib, Button, CssProvider, FileDialog, MenuButton};
@@ -49,7 +48,6 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
             }
         }))
     };
-    let typec_view = Rc::new(TypeCView::new());
     let display_view = Rc::new(DisplayView::new());
     let ports_view = Rc::new(PortsView::new());
     let events_view = Rc::new(EventsView::new());
@@ -57,6 +55,8 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
     let overview = {
         let stack_usb = stack.clone();
         let usb_c = Rc::clone(&usb_view);
+        let stack_tc = stack.clone();
+        let usb_tc = Rc::clone(&usb_view);
         let stack_disp = stack.clone();
         let disp_c = Rc::clone(&display_view);
         let stack_ports = stack.clone();
@@ -64,6 +64,10 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
             move |sys_name| {
                 stack_usb.set_visible_child_name("usb");
                 usb_c.select_device(&sys_name);
+            },
+            move || {
+                stack_tc.set_visible_child_name("usb");
+                usb_tc.select_typec_or_tb();
             },
             move |disp_id| {
                 stack_disp.set_visible_child_name("displays");
@@ -88,13 +92,6 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
             Some("usb"),
             "USB",
             "drive-removable-media-symbolic",
-        );
-    stack
-        .add_titled_with_icon(
-            &typec_view.widget,
-            Some("typec"),
-            "USB-C",
-            "battery-full-charging-symbolic",
         );
     stack
         .add_titled_with_icon(
@@ -187,12 +184,12 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
         .content(&toolbar_view)
         .build();
 
-    // Adaptive GNOME HIG Breakpoint (narrow / thin screens <= 860sp):
+    // Adaptive GNOME HIG Breakpoint (narrow / thin screens <= 740sp):
     // 1. Move navigation tabs to the bottom ViewSwitcherBar, keeping top bar clean (Refresh + Title + Menu)
     // 2. Collapse USB & Display NavigationSplitViews so sidebar fills width and clicking opens detail + Back button
     let narrow_condition = adw::BreakpointCondition::new_length(
         adw::BreakpointConditionLengthType::MaxWidth,
-        860.0,
+        740.0,
         adw::LengthUnit::Sp,
     );
     let breakpoint = adw::Breakpoint::new(narrow_condition);
@@ -286,7 +283,6 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
     };
     overview.update(&initial);
     usb_view.update(&initial);
-    typec_view.update(&initial);
     display_view.update(&initial);
     ports_view.update(&initial);
     if demo_mode {
@@ -300,7 +296,6 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
         let current_snapshot = Rc::clone(&current_snapshot);
         let overview = Rc::clone(&overview);
         let usb_view = Rc::clone(&usb_view);
-        let typec_view = Rc::clone(&typec_view);
         let display_view = Rc::clone(&display_view);
         let ports_view = Rc::clone(&ports_view);
         let events_view = Rc::clone(&events_view);
@@ -317,7 +312,6 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
             };
             overview.update(&next);
             usb_view.update(&next);
-            typec_view.update(&next);
             display_view.update(&next);
             ports_view.update(&next);
 
@@ -400,7 +394,9 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
                      USB-C Power Delivery, cable E-Markers, Thunderbolt/USB4, and Display outputs.",
                 )
                 .license_type(gtk4::License::MitX11)
-                .developer_name("Pinout Contributors")
+                .developer_name("irelandqlan")
+                .website("https://github.com/irelandqlan/pinout")
+                .issue_url("https://github.com/irelandqlan/pinout/issues")
                 .build();
             about.present(Some(&win_c));
         });

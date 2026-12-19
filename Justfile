@@ -114,7 +114,7 @@ release version:
 
     TODAY=$(date +%Y-%m-%d)
     METAINFO="flatpak/io.github.irelandqlan.Pinout.metainfo.xml"
-    if grep -q "<releases>" "$METAINFO"; then
+    if grep -q "<releases>" "$METAINFO" && ! grep -q "version=\"{{version}}\"" "$METAINFO"; then
         sed -i -E "s|<releases>|<releases>\n    <release version=\"{{version}}\" date=\"$TODAY\" />|" "$METAINFO"
     fi
 

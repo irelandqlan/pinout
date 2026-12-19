@@ -1,5 +1,6 @@
 use crate::backend::model::{
-    Diagnostic, PhysicalUsbPort, SpeedTier, SystemSnapshot, UsbController, UsbDevice, UsbPort,
+    Diagnostic, PhysicalUsbPort, SpeedTier, SystemSnapshot, ThunderboltDevice, TypeCPort,
+    UsbController, UsbDevice, UsbPort,
 };
 use crate::ui::helpers::{
     badge_wrap_box, clear_box, clear_listbox, esc, format_duration_ms, info_button, kv_row,
@@ -7,8 +8,8 @@ use crate::ui::helpers::{
 };
 use gtk4::prelude::*;
 use gtk4::{
-    Box as GtkBox, Label, ListBox, ListBoxRow, Orientation, PolicyType, ScrolledWindow, SearchEntry,
-    SelectionMode, ToggleButton,
+    Box as GtkBox, CheckButton, Label, ListBox, ListBoxRow, MenuButton, Orientation, PolicyType,
+    Popover, ScrolledWindow, SearchEntry, SelectionMode,
 };
 use libadwaita as adw;
 use libadwaita::prelude::*;
@@ -21,10 +22,25 @@ enum UsbFilter {
     Connected,
     EmptyPorts,
     Hubs,
+    UsbC,
+}
+
+impl UsbFilter {
+    fn label(self) -> &'static str {
+        match self {
+            UsbFilter::All => "All",
+            UsbFilter::Connected => "Connected",
+            UsbFilter::EmptyPorts => "Empty Ports",
+            UsbFilter::Hubs => "Hubs",
+            UsbFilter::UsbC => "USB-C & TB",
+        }
+    }
 }
 
 #[derive(Clone)]
 enum UsbItem {
+    TypeC(TypeCPort),
+    Thunderbolt(ThunderboltDevice),
     Controller(UsbController),
     Device {
         device: UsbDevice,
@@ -40,6 +56,8 @@ pub struct UsbView {
     list: ListBox,
     detail_box: GtkBox,
     search: SearchEntry,
+    filter_btn: MenuButton,
+    btn_all: CheckButton,
     filter: Rc<RefCell<UsbFilter>>,
     items: Rc<RefCell<Vec<UsbItem>>>,
     snapshot: Rc<RefCell<Option<SystemSnapshot>>>,
@@ -58,38 +76,56 @@ impl UsbView {
         // Left sidebar: flush GNOME HIG layout (controls padded, .navigation-sidebar flush)
         let sidebar = GtkBox::new(Orientation::Vertical, 0);
 
-        let controls = GtkBox::new(Orientation::Vertical, 8);
+        let controls = GtkBox::new(Orientation::Horizontal, 6);
         controls.set_margin_top(10);
         controls.set_margin_bottom(6);
         controls.set_margin_start(12);
         controls.set_margin_end(12);
 
         let search = SearchEntry::builder()
-            .placeholder_text("Filter devices, VID:PID, drivers, ports…")
+            .placeholder_text("Filter devices, ports, TB…")
+            .hexpand(true)
             .build();
         controls.append(&search);
 
-        // Seamless GNOME HIG linked filter bar (spacing MUST be 0 for .linked!)
-        let filter_row = GtkBox::new(Orientation::Horizontal, 0);
-        filter_row.add_css_class("linked");
-        let btn_all = ToggleButton::builder().label("All").active(true).build();
-        let btn_conn = ToggleButton::builder()
-            .label("Connected")
+        // GNOME-style Filter popover button beside the search bar
+        let pop_box = GtkBox::new(Orientation::Vertical, 4);
+        pop_box.set_margin_top(6);
+        pop_box.set_margin_bottom(6);
+        pop_box.set_margin_start(8);
+        pop_box.set_margin_end(8);
+
+        let btn_all = CheckButton::builder()
+            .label("All Ports & Devices")
+            .active(true)
+            .build();
+        let btn_conn = CheckButton::builder()
+            .label("Connected Only")
             .group(&btn_all)
             .build();
-        let btn_empty = ToggleButton::builder()
-            .label("Empty")
+        let btn_empty = CheckButton::builder()
+            .label("Empty Ports")
             .group(&btn_all)
             .build();
-        let btn_hubs = ToggleButton::builder()
+        let btn_hubs = CheckButton::builder()
             .label("Hubs")
             .group(&btn_all)
             .build();
-        for b in [&btn_all, &btn_conn, &btn_empty, &btn_hubs] {
-            b.set_hexpand(true);
-            filter_row.append(b);
+        let btn_usbc = CheckButton::builder()
+            .label("USB-C & Thunderbolt")
+            .group(&btn_all)
+            .build();
+        for b in [&btn_all, &btn_conn, &btn_empty, &btn_hubs, &btn_usbc] {
+            pop_box.append(b);
         }
-        controls.append(&filter_row);
+
+        let popover = Popover::builder().child(&pop_box).build();
+        let filter_btn = MenuButton::builder()
+            .icon_name("view-list-symbolic")
+            .popover(&popover)
+            .tooltip_text("Filter: All")
+            .build();
+        controls.append(&filter_btn);
         sidebar.append(&controls);
 
         let list = ListBox::builder()
@@ -205,16 +241,26 @@ impl UsbView {
         }
 
         for (btn, mode) in [
-            (btn_all, UsbFilter::All),
-            (btn_conn, UsbFilter::Connected),
-            (btn_empty, UsbFilter::EmptyPorts),
-            (btn_hubs, UsbFilter::Hubs),
+            (&btn_all, UsbFilter::All),
+            (&btn_conn, UsbFilter::Connected),
+            (&btn_empty, UsbFilter::EmptyPorts),
+            (&btn_hubs, UsbFilter::Hubs),
+            (&btn_usbc, UsbFilter::UsbC),
         ] {
             let filter_c = Rc::clone(&filter);
             let rebuild = make_rebuild();
+            let fbtn_c = filter_btn.clone();
+            let pop_c = popover.clone();
             btn.connect_toggled(move |b| {
                 if b.is_active() {
                     *filter_c.borrow_mut() = mode;
+                    if mode == UsbFilter::All {
+                        fbtn_c.remove_css_class("accent");
+                    } else {
+                        fbtn_c.add_css_class("accent");
+                    }
+                    fbtn_c.set_tooltip_text(Some(&format!("Filter: {}", mode.label())));
+                    pop_c.popdown();
                     rebuild();
                 }
             });
@@ -226,6 +272,8 @@ impl UsbView {
             detail_box,
             content_page,
             search,
+            filter_btn,
+            btn_all,
             filter,
             items,
             snapshot,
@@ -249,10 +297,16 @@ impl UsbView {
     pub fn select_device(&self, sys_name: &str) {
         // Ensure the item isn't hidden by search or a non-matching filter
         let needs_rebuild = !self.search.text().is_empty()
-            || matches!(*self.filter.borrow(), UsbFilter::EmptyPorts | UsbFilter::Hubs);
+            || matches!(
+                *self.filter.borrow(),
+                UsbFilter::EmptyPorts | UsbFilter::Hubs | UsbFilter::UsbC
+            );
         if needs_rebuild {
             self.search.set_text("");
+            self.btn_all.set_active(true);
             *self.filter.borrow_mut() = UsbFilter::All;
+            self.filter_btn.remove_css_class("accent");
+            self.filter_btn.set_tooltip_text(Some("Filter: All"));
             if let Some(snap) = self.snapshot.borrow().as_ref() {
                 rebuild_usb_list(
                     &self.list,
@@ -276,10 +330,48 @@ impl UsbView {
             }
         }
     }
+
+    /// Jump straight to the first USB-C port or Thunderbolt controller/router.
+    pub fn select_typec_or_tb(&self) {
+        if !self.search.text().is_empty() || *self.filter.borrow() != UsbFilter::All {
+            self.search.set_text("");
+            self.btn_all.set_active(true);
+            *self.filter.borrow_mut() = UsbFilter::All;
+            self.filter_btn.remove_css_class("accent");
+            self.filter_btn.set_tooltip_text(Some("Filter: All"));
+            if let Some(snap) = self.snapshot.borrow().as_ref() {
+                rebuild_usb_list(
+                    &self.list,
+                    &self.detail_box,
+                    snap,
+                    "",
+                    UsbFilter::All,
+                    &self.items,
+                );
+            }
+        }
+
+        let target_idx = self
+            .items
+            .borrow()
+            .iter()
+            .position(|it| matches!(it, UsbItem::TypeC(_) | UsbItem::Thunderbolt(_)));
+        if let Some(idx) = target_idx {
+            if let Some(row) = self.list.row_at_index(idx as i32) {
+                self.list.select_row(Some(&row));
+                self.widget.set_show_content(true);
+            }
+        }
+    }
 }
 
 fn usb_item_title(item: &UsbItem) -> String {
     match item {
+        UsbItem::TypeC(p) => format!("USB-C {}", p.name),
+        UsbItem::Thunderbolt(tb) => tb
+            .device_name
+            .clone()
+            .unwrap_or_else(|| tb.sys_name.clone()),
         UsbItem::Controller(c) => c.controller_type.clone(),
         UsbItem::Device { device, .. } => device.display_name(),
         UsbItem::EmptyPhysicalPort(p) => p.display_label.clone(),
@@ -299,59 +391,117 @@ fn rebuild_usb_list(
     let mut new_items = Vec::new();
     let q = query.trim().to_ascii_lowercase();
 
-    for ctrl in &snap.usb_controllers {
-        let mut ctrl_rows: Vec<(ListBoxRow, UsbItem)> = Vec::new();
-
-        if filter == UsbFilter::Hubs {
-            // In Hubs filter, show root hubs and external hubs
-            for hub in &ctrl.root_hubs {
-                collect_hub_rows(hub, 0, &q, &snap.diagnostics, &mut ctrl_rows);
+    // 1. USB-C PD & Thunderbolt section (shown automatically on hardware that exposes them)
+    if matches!(
+        filter,
+        UsbFilter::All | UsbFilter::Connected | UsbFilter::EmptyPorts | UsbFilter::UsbC
+    ) {
+        for port in &snap.typec_ports {
+            let include = match filter {
+                UsbFilter::Connected => port.partner.is_some(),
+                UsbFilter::EmptyPorts => port.partner.is_none(),
+                _ => true,
+            };
+            let matches_q = q.is_empty()
+                || port.name.to_ascii_lowercase().contains(&q)
+                || "usb-c".contains(&q)
+                || "typec".contains(&q)
+                || port
+                    .power_operation_mode
+                    .as_deref()
+                    .map(|m| m.to_ascii_lowercase().contains(&q))
+                    .unwrap_or(false);
+            if include && matches_q {
+                list.append(&build_typec_row(port));
+                new_items.push(UsbItem::TypeC(port.clone()));
             }
-        } else {
-            // Physical-port-first organization (deduplicates USB 2.0 / USB 3.x peer ports!)
-            for phys in &ctrl.physical_ports {
-                if let Some(dev) = &phys.device {
-                    if matches!(filter, UsbFilter::All | UsbFilter::Connected) {
-                        if device_matches_query(dev, &q) || phys_port_matches_query(phys, &q) {
-                            let has_diag =
-                                snap.diagnostics.iter().any(|d| d.target_id == dev.sys_name);
+        }
+        for tb in &snap.thunderbolt_devices {
+            let include = filter != UsbFilter::EmptyPorts;
+            let matches_q = q.is_empty()
+                || tb.sys_name.to_ascii_lowercase().contains(&q)
+                || "thunderbolt".contains(&q)
+                || "usb4".contains(&q)
+                || tb
+                    .device_name
+                    .as_deref()
+                    .map(|n| n.to_ascii_lowercase().contains(&q))
+                    .unwrap_or(false)
+                || tb
+                    .vendor_name
+                    .as_deref()
+                    .map(|n| n.to_ascii_lowercase().contains(&q))
+                    .unwrap_or(false);
+            if include && matches_q {
+                list.append(&build_thunderbolt_row(tb));
+                new_items.push(UsbItem::Thunderbolt(tb.clone()));
+            }
+        }
+    }
+
+    // 2. USB Host Controllers & Physical Ports
+    if filter != UsbFilter::UsbC {
+        for ctrl in &snap.usb_controllers {
+            let mut ctrl_rows: Vec<(ListBoxRow, UsbItem)> = Vec::new();
+
+            if filter == UsbFilter::Hubs {
+                // In Hubs filter, show root hubs and external hubs
+                for hub in &ctrl.root_hubs {
+                    collect_hub_rows(hub, 0, &q, &snap.diagnostics, &mut ctrl_rows);
+                }
+            } else {
+                // Physical-port-first organization (deduplicates USB 2.0 / USB 3.x peer ports!)
+                for phys in &ctrl.physical_ports {
+                    if let Some(dev) = &phys.device {
+                        if matches!(filter, UsbFilter::All | UsbFilter::Connected) {
+                            if device_matches_query(dev, &q) || phys_port_matches_query(phys, &q) {
+                                let has_diag =
+                                    snap.diagnostics.iter().any(|d| d.target_id == dev.sys_name);
+                                ctrl_rows.push((
+                                    build_device_row(dev, Some(phys), 0, has_diag),
+                                    UsbItem::Device {
+                                        device: (**dev).clone(),
+                                        physical_port: Some(phys.clone()),
+                                    },
+                                ));
+                            }
+                        }
+                        // Recurse into external hub downstream ports
+                        collect_downstream_rows(
+                            dev,
+                            1,
+                            &q,
+                            filter,
+                            &snap.diagnostics,
+                            &mut ctrl_rows,
+                        );
+                    } else if matches!(filter, UsbFilter::All | UsbFilter::EmptyPorts) {
+                        // Hide firmware-marked "not used" pins unless explicitly searching
+                        if phys.connect_type == "not used" && q.is_empty() {
+                            continue;
+                        }
+                        if phys_port_matches_query(phys, &q) {
                             ctrl_rows.push((
-                                build_device_row(dev, Some(phys), 0, has_diag),
-                                UsbItem::Device {
-                                    device: (**dev).clone(),
-                                    physical_port: Some(phys.clone()),
-                                },
+                                build_empty_phys_port_row(phys),
+                                UsbItem::EmptyPhysicalPort(phys.clone()),
                             ));
                         }
                     }
-                    // Recurse into external hub downstream ports
-                    collect_downstream_rows(dev, 1, &q, filter, &snap.diagnostics, &mut ctrl_rows);
-                } else if matches!(filter, UsbFilter::All | UsbFilter::EmptyPorts) {
-                    // Hide firmware-marked "not used" pins unless explicitly searching
-                    if phys.connect_type == "not used" && q.is_empty() {
-                        continue;
-                    }
-                    if phys_port_matches_query(phys, &q) {
-                        ctrl_rows.push((
-                            build_empty_phys_port_row(phys),
-                            UsbItem::EmptyPhysicalPort(phys.clone()),
-                        ));
-                    }
                 }
             }
-        }
 
-        let ctrl_matches = q.is_empty()
-            || ctrl.name.to_ascii_lowercase().contains(&q)
-            || ctrl.pci_address.to_ascii_lowercase().contains(&q);
+            let ctrl_matches = q.is_empty()
+                || ctrl.name.to_ascii_lowercase().contains(&q)
+                || ctrl.pci_address.to_ascii_lowercase().contains(&q);
 
-        if !ctrl_rows.is_empty() || (ctrl_matches && filter == UsbFilter::All) {
-            let row = build_controller_row(ctrl);
-            list.append(&row);
-            new_items.push(UsbItem::Controller(ctrl.clone()));
-            for (r, item) in ctrl_rows {
-                list.append(&r);
-                new_items.push(item);
+            if !ctrl_rows.is_empty() || (ctrl_matches && filter == UsbFilter::All) {
+                let row = build_controller_row(ctrl);
+                list.append(&row);
+                new_items.push(UsbItem::Controller(ctrl.clone()));
+                for (r, item) in ctrl_rows {
+                    list.append(&r);
+                    new_items.push(item);
+                }
             }
         }
     }
@@ -362,7 +512,12 @@ fn rebuild_usb_list(
         let select_idx = items_store
             .borrow()
             .iter()
-            .position(|it| matches!(it, UsbItem::Device { .. }))
+            .position(|it| {
+                matches!(
+                    it,
+                    UsbItem::Device { .. } | UsbItem::TypeC(_) | UsbItem::Thunderbolt(_)
+                )
+            })
             .unwrap_or(0);
         if let Some(row) = list.row_at_index(select_idx as i32) {
             list.select_row(Some(&row));
@@ -374,7 +529,7 @@ fn rebuild_usb_list(
         let status = adw::StatusPage::builder()
             .icon_name("system-search-symbolic")
             .title("No matching USB devices or ports")
-            .description("Try clearing your search filter.")
+            .description("Try clearing your search or changing the filter.")
             .build();
         detail_box.append(&status);
     }
@@ -653,6 +808,102 @@ fn build_empty_hub_port_row(port: &UsbPort, depth: usize) -> ListBoxRow {
     row
 }
 
+fn build_typec_row(port: &TypeCPort) -> ListBoxRow {
+    let row = ListBoxRow::new();
+    let hbox = GtkBox::new(Orientation::Horizontal, 8);
+    hbox.set_margin_top(7);
+    hbox.set_margin_bottom(7);
+    hbox.set_margin_start(12);
+    hbox.set_margin_end(8);
+
+    let text_box = GtkBox::new(Orientation::Vertical, 1);
+    text_box.set_hexpand(true);
+
+    let title = Label::new(Some(&format!("USB-C {}", port.name)));
+    title.set_xalign(0.0);
+    title.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+
+    let sub_text = if port.partner.is_some() {
+        let mode = port.power_operation_mode.as_deref().unwrap_or("Connected");
+        if let Some(w) = port.power_supply.as_ref().and_then(|ps| ps.power_now_w) {
+            format!("USB-C PD • {w:.1} W • {mode}")
+        } else {
+            format!("USB-C • {mode}")
+        }
+    } else {
+        "USB-C • Empty".to_string()
+    };
+    let sub = Label::new(Some(&sub_text));
+    sub.set_xalign(0.0);
+    sub.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    sub.add_css_class("caption");
+    sub.add_css_class("dim-label");
+
+    text_box.append(&title);
+    text_box.append(&sub);
+    hbox.append(&text_box);
+
+    if let Some(w) = port.power_supply.as_ref().and_then(|ps| ps.power_now_w) {
+        hbox.append(&pill_label(&format!("{w:.0}W"), "badge-connected"));
+    } else if port.partner.is_some() {
+        hbox.append(&pill_label("PD", "badge-connected"));
+    } else {
+        hbox.append(&pill_label("Empty", "badge-empty"));
+    }
+
+    row.set_child(Some(&hbox));
+    row
+}
+
+fn build_thunderbolt_row(tb: &ThunderboltDevice) -> ListBoxRow {
+    let row = ListBoxRow::new();
+    let hbox = GtkBox::new(Orientation::Horizontal, 8);
+    hbox.set_margin_top(7);
+    hbox.set_margin_bottom(7);
+    hbox.set_margin_start(12);
+    hbox.set_margin_end(8);
+
+    let text_box = GtkBox::new(Orientation::Vertical, 1);
+    text_box.set_hexpand(true);
+
+    let title_str = match (&tb.vendor_name, &tb.device_name) {
+        (Some(v), Some(d)) => format!("{v} {d}"),
+        (None, Some(d)) => d.clone(),
+        _ => tb.sys_name.clone(),
+    };
+    let title = Label::new(Some(&title_str));
+    title.set_xalign(0.0);
+    title.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+
+    let sub = Label::new(Some(&format!(
+        "Thunderbolt • {}",
+        tb.security_level.as_deref().unwrap_or(&tb.sys_name)
+    )));
+    sub.set_xalign(0.0);
+    sub.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    sub.add_css_class("caption");
+    sub.add_css_class("dim-label");
+
+    text_box.append(&title);
+    text_box.append(&sub);
+    hbox.append(&text_box);
+
+    let badge = tb
+        .generation
+        .map(|g| {
+            if g >= 4 {
+                "USB4".to_string()
+            } else {
+                format!("TB{g}")
+            }
+        })
+        .unwrap_or_else(|| "TB".to_string());
+    hbox.append(&pill_label(&badge, "speed-usb4"));
+
+    row.set_child(Some(&hbox));
+    row
+}
+
 fn render_usb_detail(
     detail_box: &GtkBox,
     item: &UsbItem,
@@ -661,6 +912,8 @@ fn render_usb_detail(
 ) {
     clear_box(detail_box);
     match item {
+        UsbItem::TypeC(port) => render_typec_detail(detail_box, port),
+        UsbItem::Thunderbolt(tb) => render_thunderbolt_detail(detail_box, tb),
         UsbItem::Controller(ctrl) => render_controller_detail(detail_box, ctrl),
         UsbItem::Device {
             device,
@@ -671,6 +924,232 @@ fn render_usb_detail(
         }
         UsbItem::EmptyHubPort(port) => render_empty_hub_port_detail(detail_box, port, diags),
     }
+}
+
+fn render_typec_detail(detail_box: &GtkBox, port: &TypeCPort) {
+    let hero = GtkBox::new(Orientation::Vertical, 8);
+    hero.add_css_class("card");
+    hero.add_css_class("card-padded");
+
+    let title = Label::new(Some(&format!("USB-C Port: {}", port.name)));
+    title.set_xalign(0.0);
+    title.set_wrap(true);
+    title.add_css_class("title-2");
+
+    let mut badge_items = vec![if port.partner.is_some() {
+        pill_label("CONNECTED", "badge-connected")
+    } else {
+        pill_label("EMPTY", "badge-empty")
+    }];
+    if let Some(w) = port.power_supply.as_ref().and_then(|ps| ps.power_now_w) {
+        badge_items.push(pill_label(&format!("{w:.1} W Live"), "badge-info"));
+    }
+    if let Some(spd) = port.cable.as_ref().and_then(|c| c.decoded_speed.as_deref()) {
+        if spd.contains("40") {
+            badge_items.push(pill_label("40G Cable", "speed-usb4"));
+        } else if spd.contains("20") || spd.contains("10") {
+            badge_items.push(pill_label("10G/20G Cable", "speed-10g"));
+        } else if spd.contains("5") {
+            badge_items.push(pill_label("5G Cable", "speed-5g"));
+        }
+    }
+    hero.append(&title);
+    hero.append(&badge_wrap_box(badge_items));
+    detail_box.append(&hero);
+
+    let grp = adw::PreferencesGroup::builder()
+        .title("USB-C Port Status")
+        .build();
+    if let Some(r) = &port.power_role {
+        grp.add(&kv_row("Power Role", r));
+    }
+    if let Some(r) = &port.data_role {
+        grp.add(&kv_row("Data Role", r));
+    }
+    if let Some(m) = &port.power_operation_mode {
+        let row = kv_row("Power Operation Mode", m);
+        row.add_suffix(&info_button(
+            "Power Operation Mode",
+            "Shows the negotiated USB-C current/power mode: 'default' (2.5W/4.5W), '1.5A' (7.5W), '3.0A' (15W), or 'usb_power_delivery' (up to 100W / 240W EPR via USB PD).",
+        ));
+        grp.add(&row);
+    }
+    if let Some(o) = &port.orientation {
+        grp.add(&kv_row("Plug Orientation", o));
+    }
+    if let Some(v) = &port.vconn_source {
+        grp.add(&kv_row("VCONN Source", v));
+    }
+    if let Some(rev) = &port.usb_typec_revision {
+        grp.add(&kv_row("USB Type-C Revision", rev));
+    }
+    if let Some(rev) = &port.usb_power_delivery_revision {
+        grp.add(&kv_row("USB PD Revision", rev));
+    }
+    grp.add(&kv_row_mono("Sysfs Path", &port.sysfs_path));
+    detail_box.append(&grp);
+
+    if let Some(ps) = &port.power_supply {
+        let ps_grp = adw::PreferencesGroup::builder()
+            .title(&esc(&format!("Live Power Telemetry ({})", ps.name)))
+            .build();
+        if let Some(v) = ps.voltage_now_mv {
+            ps_grp.add(&kv_row(
+                "Live Voltage",
+                &format!("{:.2} V ({v:.0} mV)", v / 1000.0),
+            ));
+        }
+        if let Some(c) = ps.current_now_ma {
+            ps_grp.add(&kv_row(
+                "Live Current",
+                &format!("{:.2} A ({c:.0} mA)", c / 1000.0),
+            ));
+        }
+        if let Some(w) = ps.power_now_w {
+            ps_grp.add(&kv_row("Live Power", &format!("{w:.2} W")));
+        }
+        if let Some(vmax) = ps.voltage_max_mv {
+            ps_grp.add(&kv_row("Max Voltage", &format!("{:.2} V", vmax / 1000.0)));
+        }
+        if let Some(cmax) = ps.current_max_ma {
+            ps_grp.add(&kv_row("Max Current", &format!("{:.2} A", cmax / 1000.0)));
+        }
+        detail_box.append(&ps_grp);
+    }
+
+    if let Some(cable) = &port.cable {
+        let c_grp = adw::PreferencesGroup::builder()
+            .title("Cable E-Marker")
+            .build();
+        if let Some(t) = &cable.cable_type {
+            c_grp.add(&kv_row("Cable Type", t));
+        }
+        if let Some(pt) = &cable.plug_type {
+            c_grp.add(&kv_row("Plug Type", pt));
+        }
+        if let Some(s) = &cable.decoded_speed {
+            c_grp.add(&kv_row("Rated Data Speed", s));
+        }
+        if let Some(c) = &cable.decoded_current {
+            c_grp.add(&kv_row("Rated Current", c));
+        }
+        if let Some(epr) = cable.decoded_epr {
+            c_grp.add(&kv_row(
+                "EPR 240W Capable",
+                if epr { "Yes" } else { "No" },
+            ));
+        }
+        if let Some(vdo) = &cable.product_type_vdo1 {
+            c_grp.add(&kv_row_mono("Product Type VDO1", vdo));
+        }
+        detail_box.append(&c_grp);
+    }
+
+    if let Some(partner) = &port.partner {
+        let p_grp = adw::PreferencesGroup::builder()
+            .title("Connected Partner")
+            .description(&esc(&format!(
+                "USB PD: {} • {} Source PDO(s) • {} Alt Mode(s)",
+                if partner.supports_usb_power_delivery {
+                    "Yes"
+                } else {
+                    "No"
+                },
+                partner.pd_source_pdos.len(),
+                partner.alt_modes.len()
+            )))
+            .build();
+        for pdo in &partner.pd_source_pdos {
+            p_grp.add(&kv_row(&format!("Source PDO #{}", pdo.index), &pdo.summary));
+        }
+        for pdo in &partner.pd_sink_pdos {
+            p_grp.add(&kv_row(&format!("Sink PDO #{}", pdo.index), &pdo.summary));
+        }
+        for am in &partner.alt_modes {
+            let active = match am.active {
+                Some(true) => "Active",
+                Some(false) => "Inactive",
+                None => "-",
+            };
+            p_grp.add(&kv_row(
+                &format!("Alt Mode: {} (0x{})", am.svid_name, am.svid),
+                &format!("State: {active} • VDO: {}", am.vdo.as_deref().unwrap_or("-")),
+            ));
+        }
+        detail_box.append(&p_grp);
+    }
+}
+
+fn render_thunderbolt_detail(detail_box: &GtkBox, tb: &ThunderboltDevice) {
+    let title_str = match (&tb.vendor_name, &tb.device_name) {
+        (Some(v), Some(d)) => format!("{v} {d}"),
+        (None, Some(d)) => d.clone(),
+        _ => tb.sys_name.clone(),
+    };
+    let gen_label = tb
+        .generation
+        .map(|g| {
+            if g >= 4 {
+                "USB4".to_string()
+            } else {
+                format!("Thunderbolt {g}")
+            }
+        })
+        .unwrap_or_else(|| {
+            if tb.is_domain {
+                "Thunderbolt Domain".to_string()
+            } else {
+                "Thunderbolt Router".to_string()
+            }
+        });
+
+    let hero = GtkBox::new(Orientation::Vertical, 8);
+    hero.add_css_class("card");
+    hero.add_css_class("card-padded");
+
+    let title = Label::new(Some(&title_str));
+    title.set_xalign(0.0);
+    title.set_wrap(true);
+    title.add_css_class("title-2");
+
+    let mut badge_items = vec![pill_label(&gen_label, "speed-usb4")];
+    if let Some(auth) = &tb.authorized {
+        badge_items.push(if auth == "1" {
+            pill_label("Authorized", "badge-connected")
+        } else {
+            pill_label("Unauthorized", "badge-warning")
+        });
+    }
+    hero.append(&title);
+    hero.append(&badge_wrap_box(badge_items));
+    detail_box.append(&hero);
+
+    let grp = adw::PreferencesGroup::builder()
+        .title("Thunderbolt / USB4 Details")
+        .build();
+    if let (Some(rx), Some(lanes)) = (&tb.rx_speed, tb.rx_lanes) {
+        grp.add(&kv_row("RX Link", &format!("{rx} × {lanes} lane(s)")));
+    }
+    if let (Some(tx), Some(lanes)) = (&tb.tx_speed, tb.tx_lanes) {
+        grp.add(&kv_row("TX Link", &format!("{tx} × {lanes} lane(s)")));
+    }
+    if let Some(auth) = &tb.authorized {
+        grp.add(&kv_row("Authorized", auth));
+    }
+    if let Some(sec) = &tb.security_level {
+        grp.add(&kv_row("Security / State", sec));
+    }
+    if let Some(drv) = tb.raw_sysfs.get("driver") {
+        grp.add(&kv_row_mono("Kernel Driver", drv));
+    }
+    if let Some(nvm) = &tb.nvm_version {
+        grp.add(&kv_row_mono("NVM Firmware", nvm));
+    }
+    if let Some(uid) = &tb.unique_id {
+        grp.add(&kv_row_mono("UUID", uid));
+    }
+    grp.add(&kv_row_mono("Sysfs Path", &tb.sysfs_path));
+    detail_box.append(&grp);
 }
 
 fn render_controller_detail(detail_box: &GtkBox, ctrl: &UsbController) {

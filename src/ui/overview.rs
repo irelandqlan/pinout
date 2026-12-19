@@ -13,6 +13,7 @@ pub struct OverviewView {
     pub widget: ScrolledWindow,
     content: GtkBox,
     on_select_usb: Rc<dyn Fn(String)>,
+    on_select_typec: Rc<dyn Fn()>,
     on_select_display: Rc<dyn Fn(String)>,
     on_open_ports: Rc<dyn Fn()>,
 }
@@ -20,6 +21,7 @@ pub struct OverviewView {
 impl OverviewView {
     pub fn new(
         on_select_usb: impl Fn(String) + 'static,
+        on_select_typec: impl Fn() + 'static,
         on_select_display: impl Fn(String) + 'static,
         on_open_ports: impl Fn() + 'static,
     ) -> Self {
@@ -44,6 +46,7 @@ impl OverviewView {
             widget,
             content,
             on_select_usb: Rc::new(on_select_usb),
+            on_select_typec: Rc::new(on_select_typec),
             on_select_display: Rc::new(on_select_display),
             on_open_ports: Rc::new(on_open_ports),
         }
@@ -331,6 +334,24 @@ impl OverviewView {
             .subtitle(&esc(&disp_open_sub))
             .build();
         open_group.add(&disp_open_row);
+
+        if !snapshot.typec_ports.is_empty() || !snapshot.thunderbolt_devices.is_empty() {
+            let tc_sub = format!(
+                "{} USB-C port(s) ({} active) • {} Thunderbolt / USB4 controller(s) or device(s)",
+                summary.typec_ports, summary.typec_connected, summary.thunderbolt_devices
+            );
+            let tc_row = adw::ActionRow::builder()
+                .title(&esc("USB-C & Thunderbolt"))
+                .subtitle(&esc(&tc_sub))
+                .activatable(true)
+                .build();
+            let tc_chevron = Image::from_icon_name("go-next-symbolic");
+            tc_chevron.add_css_class("dim-label");
+            tc_row.add_suffix(&tc_chevron);
+            let tc_cb = Rc::clone(&self.on_select_typec);
+            tc_row.connect_activated(move |_| tc_cb());
+            open_group.add(&tc_row);
+        }
 
         // Quick jump rows for Network, Audio Jacks, and Storage Ports
         let other_sub = format!(

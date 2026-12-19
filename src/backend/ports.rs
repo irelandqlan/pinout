@@ -139,7 +139,7 @@ pub fn scan_audio_jacks_from(asound_root: &Path) -> Vec<AudioJack> {
             continue;
         };
         let card_id = read_trimmed(&card_dir.join("id")).unwrap_or_else(|| name.clone());
-        let jack_states = query_amixer_jack_states(card_index);
+        let jack_states = query_jack_states(card_index);
 
         for ce in card_entries.flatten() {
             let cname = ce.file_name().to_string_lossy().to_string();
@@ -170,6 +170,131 @@ pub fn scan_audio_jacks_from(asound_root: &Path) -> Vec<AudioJack> {
         rank(a).cmp(&rank(b))
     });
     jacks
+}
+
+fn query_jack_states(card_index: u32) -> HashMap<String, bool> {
+    let from_dev = query_alsa_jack_states_ioctl(card_index);
+    if !from_dev.is_empty() {
+        return from_dev;
+    }
+    query_amixer_jack_states(card_index)
+}
+
+/// Query ALSA card jack presence directly via `/dev/snd/controlC<N>` ioctls so live 3.5mm
+/// jack sensing works inside Flatpak without needing `amixer` installed in the runtime.
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+fn query_alsa_jack_states_ioctl(card_index: u32) -> HashMap<String, bool> {
+    use std::fs::OpenOptions;
+    use std::os::unix::io::AsRawFd;
+
+    // Linux 64-bit <sound/asound.h> ABI constants
+    const SNDRV_CTL_IOCTL_ELEM_LIST: libc::c_ulong = 0xc050_5510;
+    const SNDRV_CTL_IOCTL_ELEM_READ: libc::c_ulong = 0xc4c8_5512;
+    const SNDRV_CTL_ELEM_IFACE_CARD: libc::c_int = 0;
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct SndCtlElemId {
+        numid: u32,
+        iface: libc::c_int,
+        device: u32,
+        subdevice: u32,
+        name: [u8; 44],
+        index: u32,
+    }
+
+    #[repr(C)]
+    struct SndCtlElemList {
+        offset: u32,
+        space: u32,
+        used: u32,
+        count: u32,
+        pids: *mut SndCtlElemId,
+        reserved: [u8; 50],
+    }
+
+    #[repr(C)]
+    struct SndCtlElemValue {
+        id: SndCtlElemId,
+        indirect: u32,
+        _pad: u32,
+        value: [libc::c_long; 128],
+        reserved: [u8; 128],
+    }
+
+    const _: () = assert!(std::mem::size_of::<SndCtlElemId>() == 64);
+    const _: () = assert!(std::mem::size_of::<SndCtlElemList>() == 80);
+    const _: () = assert!(std::mem::size_of::<SndCtlElemValue>() == 1224);
+
+    let dev_path = format!("/dev/snd/controlC{card_index}");
+    let Ok(file) = OpenOptions::new().read(true).open(&dev_path) else {
+        return HashMap::new();
+    };
+    let fd = file.as_raw_fd();
+
+    // First call with space=0 to discover how many control elements exist
+    let mut list = SndCtlElemList {
+        offset: 0,
+        space: 0,
+        used: 0,
+        count: 0,
+        pids: std::ptr::null_mut(),
+        reserved: [0u8; 50],
+    };
+    if unsafe { libc::ioctl(fd, SNDRV_CTL_IOCTL_ELEM_LIST, &mut list) } < 0 || list.count == 0 {
+        return HashMap::new();
+    }
+
+    let total = list.count.min(1024) as usize;
+    let mut ids = vec![
+        SndCtlElemId {
+            numid: 0,
+            iface: 0,
+            device: 0,
+            subdevice: 0,
+            name: [0u8; 44],
+            index: 0,
+        };
+        total
+    ];
+    list.space = total as u32;
+    list.pids = ids.as_mut_ptr();
+    if unsafe { libc::ioctl(fd, SNDRV_CTL_IOCTL_ELEM_LIST, &mut list) } < 0 {
+        return HashMap::new();
+    }
+
+    let mut states = HashMap::new();
+    let used = (list.used as usize).min(ids.len());
+    for id in &ids[..used] {
+        if id.iface != SNDRV_CTL_ELEM_IFACE_CARD {
+            continue;
+        }
+        let end = id.name.iter().position(|&b| b == 0).unwrap_or(id.name.len());
+        let Ok(name) = std::str::from_utf8(&id.name[..end]) else {
+            continue;
+        };
+        if !name.contains("Jack") {
+            continue;
+        }
+
+        let mut val = SndCtlElemValue {
+            id: *id,
+            indirect: 0,
+            _pad: 0,
+            value: [0; 128],
+            reserved: [0u8; 128],
+        };
+        if unsafe { libc::ioctl(fd, SNDRV_CTL_IOCTL_ELEM_READ, &mut val) } == 0 {
+            states.insert(name.to_string(), val.value[0] != 0);
+        }
+    }
+
+    states
+}
+
+#[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
+fn query_alsa_jack_states_ioctl(_card_index: u32) -> HashMap<String, bool> {
+    HashMap::new()
 }
 
 fn query_amixer_jack_states(card_index: u32) -> HashMap<String, bool> {

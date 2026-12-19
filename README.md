@@ -48,7 +48,7 @@ Instead of focusing on general CPU/RAM/GPU specs that dozens of other apps alrea
 - **Displays (Connected & Unplugged)**: Reads `/sys/class/drm/card*-*` across all GPUs with pure-Rust EDID 1.4 and CTA-861 parsing (manufacturer, model, serial, manufacture date, physical dimensions, native timing, bit depth, HDR/audio flags, and supported modes).
 - **Network, Audio & Storage Ports**:
   - **Ethernet & Wi-Fi**: Hardware adapters from `/sys/class/net` with link speed, duplex, MAC, MTU, driver, and 10/100 Mbps cable bottleneck warnings.
-  - **Audio Jacks**: 3.5mm analog jacks and optical S/PDIF from `/proc/asound/card*/codec#*` with color coding, Front/Rear location, and live plug-in detection via `amixer`.
+  - **Audio Jacks**: 3.5mm analog jacks and optical S/PDIF from `/proc/asound/card*/codec#*` with color coding, Front/Rear location, and live plug-in detection directly via `/dev/snd/controlC*` ALSA ioctls (with `amixer` fallback).
   - **M.2 / NVMe Slots**: Walks the full upstream PCIe bridge chain to report **CPU-Direct vs. Via Chipset**, negotiated vs. drive max vs. true end-to-end path max, and the exact bottleneck PCIe port address.
   - **SATA Ports**: Occupied drives (model, capacity, `/dev/sdX`, link speed, firmware, NCQ queue depth) and empty AHCI ports.
 - **Live Hotplug Timeline**: Monitors Linux `NETLINK_KOBJECT_UEVENT` in real time for USB, Display, USB-C, Network, and Audio jack changes.
@@ -58,9 +58,8 @@ Instead of focusing on general CPU/RAM/GPU specs that dozens of other apps alrea
 
 ## Known Limitations and TODOs
 
-- **Flatpak Audio Jack Sensing**: 3.5mm audio jacks currently report `Unknown` plug-in state inside the Flatpak because `org.gnome.Platform//50` doesn't ship `amixer` (native builds use the host's `amixer` automatically). Bundling `alsa-utils` as a Flatpak module is a possible future improvement.
 - **Per-Port USB Speed Caps & Connector Types**: Linux exposes host-controller max speed rather than individual motherboard trace/retimer limits or Type-A vs. Type-C wiring on non-UCSI ports. Pinout works around this by remembering the highest verified speed observed per physical port and letting you nickname ports.
-- **USB-C / Thunderbolt Hardware**: On desktops without `/sys/class/typec` or `/sys/bus/thunderbolt`, the USB-C tab stays empty unless launched with `--demo`.
+- **USB-C / Thunderbolt Hardware**: On desktops without `/sys/class/typec` or Thunderbolt PCI controllers, those entries are omitted from the **USB** tab unless launched with `--demo`.
 
 ## Architecture
 
