@@ -29,6 +29,37 @@ pub fn load_css() {
             &provider,
             gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
         );
+
+        // Register bundled symbolic icons (works from any cwd, native or Flatpak)
+        let icons_dir = std::env::temp_dir()
+            .join("pinout-icons")
+            .join("hicolor")
+            .join("scalable")
+            .join("actions");
+        if fs::create_dir_all(&icons_dir).is_ok() {
+            let bundled: &[(&str, &[u8])] = &[
+                (
+                    "filter-symbolic.svg",
+                    include_bytes!("../../data/icons/filter-symbolic.svg"),
+                ),
+                (
+                    "usb-disk-symbolic.svg",
+                    include_bytes!("../../data/icons/usb-disk-symbolic.svg"),
+                ),
+                (
+                    "stereo-jack-symbolic.svg",
+                    include_bytes!("../../data/icons/stereo-jack-symbolic.svg"),
+                ),
+            ];
+            for (name, bytes) in bundled {
+                let target = icons_dir.join(name);
+                if fs::read(&target).ok().as_deref() != Some(*bytes) {
+                    let _ = fs::write(&target, bytes);
+                }
+            }
+            let theme = gtk4::IconTheme::for_display(&display);
+            theme.add_search_path(std::env::temp_dir().join("pinout-icons"));
+        }
     }
 }
 
@@ -91,7 +122,7 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
             &usb_view.widget,
             Some("usb"),
             "USB",
-            "drive-removable-media-symbolic",
+            "usb-disk-symbolic",
         );
     stack
         .add_titled_with_icon(

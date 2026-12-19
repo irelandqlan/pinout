@@ -2,7 +2,7 @@ use crate::backend::model::{AudioJack, NetworkPort, NvmeSlot, SataPort, SystemSn
 use crate::backend::ports::{format_bytes, pcie_speed_to_gen};
 use crate::ui::helpers::{clear_box, esc, info_button, kv_row, kv_row_mono, pill_label};
 use gtk4::prelude::*;
-use gtk4::{Box as GtkBox, Orientation, PolicyType, ScrolledWindow};
+use gtk4::{Box as GtkBox, Image, Orientation, PolicyType, ScrolledWindow};
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
@@ -176,6 +176,11 @@ fn build_audio_group(jacks: &[AudioJack]) -> adw::PreferencesGroup {
             .title(&esc(&j.label))
             .subtitle(&esc(&subtitle))
             .build();
+        if j.connector.contains("3.5mm") {
+            let icon = Image::from_icon_name("stereo-jack-symbolic");
+            icon.add_css_class("dim-label");
+            exp.add_prefix(&icon);
+        }
 
         if j.phantom {
             exp.add_suffix(&pill_label("No Sense", "badge-info"));

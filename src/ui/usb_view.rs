@@ -122,7 +122,7 @@ impl UsbView {
 
         let popover = Popover::builder().child(&pop_box).build();
         let filter_btn = MenuButton::builder()
-            .icon_name("view-list-symbolic")
+            .icon_name("filter-symbolic")
             .popover(&popover)
             .tooltip_text("Filter: All")
             .build();
@@ -153,10 +153,12 @@ impl UsbView {
         detail_box.set_margin_bottom(24);
         detail_box.set_margin_start(16);
         detail_box.set_margin_end(16);
+        detail_box.set_vexpand(true);
 
         let detail_clamp = adw::Clamp::builder()
             .maximum_size(900)
             .tightening_threshold(520)
+            .vexpand(true)
             .child(&detail_box)
             .build();
         let detail_scroll = ScrolledWindow::builder()
@@ -256,9 +258,9 @@ impl UsbView {
                 if b.is_active() {
                     *filter_c.borrow_mut() = mode;
                     if mode == UsbFilter::All {
-                        fbtn_c.remove_css_class("accent");
+                        fbtn_c.remove_css_class("filter-active");
                     } else {
-                        fbtn_c.add_css_class("accent");
+                        fbtn_c.add_css_class("filter-active");
                     }
                     fbtn_c.set_tooltip_text(Some(&format!("Filter: {}", mode.label())));
                     pop_c.popdown();
@@ -306,7 +308,7 @@ impl UsbView {
             self.search.set_text("");
             self.btn_all.set_active(true);
             *self.filter.borrow_mut() = UsbFilter::All;
-            self.filter_btn.remove_css_class("accent");
+            self.filter_btn.remove_css_class("filter-active");
             self.filter_btn.set_tooltip_text(Some("Filter: All"));
             if let Some(snap) = self.snapshot.borrow().as_ref() {
                 rebuild_usb_list(
@@ -338,7 +340,7 @@ impl UsbView {
             self.search.set_text("");
             self.btn_all.set_active(true);
             *self.filter.borrow_mut() = UsbFilter::All;
-            self.filter_btn.remove_css_class("accent");
+            self.filter_btn.remove_css_class("filter-active");
             self.filter_btn.set_tooltip_text(Some("Filter: All"));
             if let Some(snap) = self.snapshot.borrow().as_ref() {
                 rebuild_usb_list(
@@ -531,6 +533,8 @@ fn rebuild_usb_list(
             .icon_name("system-search-symbolic")
             .title("No matching USB devices or ports")
             .description("Try clearing your search or changing the filter.")
+            .vexpand(true)
+            .valign(gtk4::Align::Center)
             .build();
         detail_box.append(&status);
     }

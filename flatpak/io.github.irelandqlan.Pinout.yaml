@@ -31,6 +31,7 @@ modules:
       - install -Dm644 flatpak/io.github.irelandqlan.Pinout.desktop -t /app/share/applications/
       - VERSION=$(grep -m 1 '^version =' Cargo.toml | cut -d '"' -f 2) && sed -E "s/<release version=\"[^\"]*\"/<release version=\"$VERSION\"/" flatpak/io.github.irelandqlan.Pinout.metainfo.xml > flatpak/io.github.irelandqlan.Pinout.metainfo.xml.tmp && install -Dm644 flatpak/io.github.irelandqlan.Pinout.metainfo.xml.tmp /app/share/metainfo/io.github.irelandqlan.Pinout.metainfo.xml
       - install -Dm644 data/io.github.irelandqlan.Pinout.svg -t /app/share/icons/hicolor/scalable/apps/
+      - install -Dm644 data/icons/*.svg -t /app/share/icons/hicolor/scalable/actions/
     sources:
       - type: dir
         path: ..
