@@ -100,26 +100,46 @@ impl OverviewView {
             ),
         );
 
-        add_stat_card(
-            &cards_flow,
-            stat_card(
+        let (tc_title, tc_value, tc_sub) = if summary.typec_ports > 0 {
+            let mut sub = format!(
+                "{} active • {} open",
+                summary.typec_connected,
+                summary.typec_ports.saturating_sub(summary.typec_connected)
+            );
+            if summary.thunderbolt_devices > 0 {
+                sub.push_str(&format!(" • {} TB/USB4", summary.thunderbolt_devices));
+            }
+            (
+                if summary.thunderbolt_devices > 0 {
+                    "USB-C & THUNDERBOLT"
+                } else {
+                    "USB-C PORTS"
+                },
+                format!("{} / {}", summary.typec_connected, summary.typec_ports),
+                sub,
+            )
+        } else if summary.thunderbolt_devices > 0 {
+            let n = summary.thunderbolt_devices;
+            let noun = if n == 1 { "controller or device" } else { "controllers or devices" };
+            (
+                "THUNDERBOLT / USB4",
+                n.to_string(),
+                format!("{n} {noun} detected"),
+            )
+        } else {
+            (
                 "USB-C & THUNDERBOLT",
-                &format!(
-                    "{} / {}",
-                    summary.typec_ports, summary.thunderbolt_devices
-                ),
-                &format!(
-                    "{} Type-C ({} active) • {} TB/USB4",
-                    summary.typec_ports, summary.typec_connected, summary.thunderbolt_devices
-                ),
-            ),
-        );
+                "None".to_string(),
+                "No Type-C or TB4 exposed".to_string(),
+            )
+        };
+        add_stat_card(&cards_flow, stat_card(tc_title, &tc_value, &tc_sub));
 
         let diag_total = summary.critical_count + summary.warning_count + summary.info_count;
-        let diag_value = if diag_total == 0 {
-            "Healthy".to_string()
-        } else {
-            format!("{diag_total} Note(s)")
+        let diag_value = match diag_total {
+            0 => "Healthy".to_string(),
+            1 => "1 Note".to_string(),
+            n => format!("{n} Notes"),
         };
         add_stat_card(
             &cards_flow,
@@ -336,13 +356,25 @@ impl OverviewView {
         open_group.add(&disp_open_row);
 
         if !snapshot.typec_ports.is_empty() || !snapshot.thunderbolt_devices.is_empty() {
-            let tc_sub = format!(
-                "{} USB-C port(s) ({} active) • {} Thunderbolt / USB4 controller(s) or device(s)",
-                summary.typec_ports, summary.typec_connected, summary.thunderbolt_devices
-            );
+            let mut parts = Vec::new();
+            if summary.typec_ports > 0 {
+                parts.push(format!(
+                    "{} / {} USB-C active",
+                    summary.typec_connected, summary.typec_ports
+                ));
+            }
+            if summary.thunderbolt_devices > 0 {
+                let n = summary.thunderbolt_devices;
+                let noun = if n == 1 {
+                    "Thunderbolt / USB4 controller or device"
+                } else {
+                    "Thunderbolt / USB4 controllers or devices"
+                };
+                parts.push(format!("{n} {noun}"));
+            }
             let tc_row = adw::ActionRow::builder()
                 .title(esc("USB-C & Thunderbolt"))
-                .subtitle(esc(&tc_sub))
+                .subtitle(esc(&parts.join(" • ")))
                 .activatable(true)
                 .build();
             let tc_chevron = Image::from_icon_name("go-next-symbolic");
