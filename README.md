@@ -15,8 +15,6 @@
 
   <p>
     <a href="#installation">Install</a> &bull;
-    <a href="#features">Features</a> &bull;
-    <a href="#limitations">Limitations</a> &bull;
     <a href="docs/SCREENSHOTS.md">Screenshots</a> &bull;
     <a href="CONTRIBUTING.md">Contributing</a> &bull;
     <a href="https://github.com/irelandqlan/pinout/issues">Issues</a>
