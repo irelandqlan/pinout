@@ -50,6 +50,10 @@ pub fn load_css() {
                     "stereo-jack-symbolic.svg",
                     include_bytes!("../../data/icons/stereo-jack-symbolic.svg"),
                 ),
+                (
+                    "thunderbolt-symbolic.svg",
+                    include_bytes!("../../data/icons/thunderbolt-symbolic.svg"),
+                ),
             ];
             for (name, bytes) in bundled {
                 let target = icons_dir.join(name);

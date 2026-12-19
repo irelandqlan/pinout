@@ -8,8 +8,8 @@ use crate::ui::helpers::{
 };
 use gtk4::prelude::*;
 use gtk4::{
-    Box as GtkBox, CheckButton, Label, ListBox, ListBoxRow, MenuButton, Orientation, PolicyType,
-    Popover, ScrolledWindow, SearchEntry, SelectionMode,
+    Box as GtkBox, CheckButton, Image, Label, ListBox, ListBoxRow, MenuButton, Orientation,
+    PolicyType, Popover, ScrolledWindow, SearchEntry, SelectionMode,
 };
 use libadwaita as adw;
 use libadwaita::prelude::*;
@@ -867,6 +867,10 @@ fn build_thunderbolt_row(tb: &ThunderboltDevice) -> ListBoxRow {
     hbox.set_margin_bottom(7);
     hbox.set_margin_start(12);
     hbox.set_margin_end(8);
+
+    let tb_icon = Image::from_icon_name("thunderbolt-symbolic");
+    tb_icon.add_css_class("dim-label");
+    hbox.append(&tb_icon);
 
     let text_box = GtkBox::new(Orientation::Vertical, 1);
     text_box.set_hexpand(true);

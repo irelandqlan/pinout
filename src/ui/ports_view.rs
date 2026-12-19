@@ -99,6 +99,13 @@ fn build_network_group(ports: &[NetworkPort]) -> adw::PreferencesGroup {
             .title(&esc(&net.interface_name))
             .subtitle(&esc(&subtitle))
             .build();
+        let net_icon = Image::from_icon_name(if net.is_wireless {
+            "network-wireless-symbolic"
+        } else {
+            "network-wired-symbolic"
+        });
+        net_icon.add_css_class("dim-label");
+        exp.add_prefix(&net_icon);
 
         if net.connected {
             let badge_cls = if !net.is_wireless && net.speed_mbps.unwrap_or(1000) <= 100 {
@@ -176,11 +183,13 @@ fn build_audio_group(jacks: &[AudioJack]) -> adw::PreferencesGroup {
             .title(&esc(&j.label))
             .subtitle(&esc(&subtitle))
             .build();
-        if j.connector.contains("3.5mm") {
-            let icon = Image::from_icon_name("stereo-jack-symbolic");
-            icon.add_css_class("dim-label");
-            exp.add_prefix(&icon);
-        }
+        let jack_icon = Image::from_icon_name(if j.connector.contains("3.5mm") {
+            "stereo-jack-symbolic"
+        } else {
+            "audio-card-symbolic"
+        });
+        jack_icon.add_css_class("dim-label");
+        exp.add_prefix(&jack_icon);
 
         if j.phantom {
             exp.add_suffix(&pill_label("No Sense", "badge-info"));
@@ -267,6 +276,9 @@ fn build_nvme_group(slots: &[NvmeSlot]) -> adw::PreferencesGroup {
             .title(&esc(&n.model))
             .subtitle(&esc(&subtitle))
             .build();
+        let nvme_icon = Image::from_icon_name("drive-harddisk-solidstate-symbolic");
+        nvme_icon.add_css_class("dim-label");
+        exp.add_prefix(&nvme_icon);
         exp.add_suffix(&pill_label(
             &cur_badge,
             if is_downgraded {
@@ -399,6 +411,9 @@ fn build_sata_group(ports: &[SataPort]) -> adw::PreferencesGroup {
                 .title(&esc(model))
                 .subtitle(&esc(&subtitle))
                 .build();
+            let sata_icon = Image::from_icon_name("drive-harddisk-symbolic");
+            sata_icon.add_css_class("dim-label");
+            exp.add_prefix(&sata_icon);
             exp.add_suffix(&pill_label(spd, "speed-5g"));
 
             exp.add_row(&kv_row("Port ID", &p.id));
@@ -421,6 +436,9 @@ fn build_sata_group(ports: &[SataPort]) -> adw::PreferencesGroup {
                 .title(&esc(&format!("SATA Port {} ({})", p.port_no, p.id)))
                 .subtitle("No drive attached")
                 .build();
+            let sata_icon = Image::from_icon_name("drive-harddisk-symbolic");
+            sata_icon.add_css_class("dim-label");
+            row.add_prefix(&sata_icon);
             row.add_suffix(&pill_label("Empty", "badge-empty"));
             grp.add(&row);
         }
