@@ -3,7 +3,7 @@ use crate::backend::model::{
 };
 use crate::ui::helpers::{pill_label, speed_badge};
 use gtk4::prelude::*;
-use gtk4::{Box as GtkBox, Image, Label, ListBoxRow, Orientation};
+use gtk4::{Box as GtkBox, Image, Label, ListBoxRow, Orientation, Separator};
 
 pub fn typec_matches_query(port: &TypeCPort, q: &str) -> bool {
     q.is_empty()
@@ -76,13 +76,69 @@ pub fn hub_port_matches_query(port: &UsbPort, q: &str) -> bool {
     port.id.to_ascii_lowercase().contains(q) || port.connect_type.to_ascii_lowercase().contains(q)
 }
 
-pub fn build_controller_row(ctrl: &UsbController) -> ListBoxRow {
+fn row_icon(icon_name: &str) -> Image {
+    let img = Image::from_icon_name(icon_name);
+    img.add_css_class("dim-label");
+    img
+}
+
+fn device_icon_name(dev: &UsbDevice) -> &'static str {
+    if dev.is_hub {
+        return "usb-disk-symbolic";
+    }
+    let class_icon = |cls: u8, sub: u8, proto: u8| -> Option<&'static str> {
+        match (cls, sub, proto) {
+            (0x01, _, _) => Some("audio-card-symbolic"),
+            (0x03, 0x01, 0x01) => Some("input-keyboard-symbolic"),
+            (0x03, 0x01, 0x02) => Some("input-mouse-symbolic"),
+            (0x06, _, _) | (0x0e, _, _) => Some("camera-web-symbolic"),
+            (0x08, _, _) => Some("drive-harddisk-symbolic"),
+            (0x02, 0x06, _) | (0x02, 0x0d, _) => Some("network-wired-symbolic"),
+            (0xe0, 0x01, 0x01) => Some("bluetooth-symbolic"),
+            _ => None,
+        }
+    };
+    if let Some(name) = class_icon(dev.device_class, dev.device_subclass, dev.device_protocol) {
+        return name;
+    }
+    for iface in &dev.interfaces {
+        if let Some(name) = class_icon(
+            iface.interface_class,
+            iface.interface_subclass,
+            iface.interface_protocol,
+        ) {
+            return name;
+        }
+    }
+    "usb-disk-symbolic"
+}
+
+fn format_typec_mode(mode: &str) -> &str {
+    match mode {
+        "usb_power_delivery" => "Power Delivery",
+        "default" => "Default",
+        other => other,
+    }
+}
+
+pub fn build_controller_row(ctrl: &UsbController, show_separator: bool) -> ListBoxRow {
     let row = ListBoxRow::new();
+    let outer = GtkBox::new(Orientation::Vertical, 0);
+
+    if show_separator {
+        let sep = Separator::new(Orientation::Horizontal);
+        sep.set_margin_top(6);
+        sep.set_margin_bottom(4);
+        sep.set_margin_start(12);
+        sep.set_margin_end(8);
+        outer.append(&sep);
+    }
+
     let bx = GtkBox::new(Orientation::Vertical, 2);
-    bx.set_margin_top(10);
+    bx.set_margin_top(if show_separator { 6 } else { 10 });
     bx.set_margin_bottom(6);
-    bx.set_margin_start(6);
-    bx.set_margin_end(6);
+    bx.set_margin_start(12);
+    bx.set_margin_end(8);
 
     let title = Label::new(Some(&ctrl.name));
     title.set_xalign(0.0);
@@ -101,16 +157,18 @@ pub fn build_controller_row(ctrl: &UsbController) -> ListBoxRow {
         .count();
 
     let sub = Label::new(Some(&format!(
-        "{} • {} used, {} open • {}",
-        ctrl.controller_type, occupied, open, ctrl.pci_address
+        "{} • {} used, {} open",
+        ctrl.controller_type, occupied, open
     )));
     sub.set_xalign(0.0);
+    sub.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     sub.add_css_class("caption");
     sub.add_css_class("dim-label");
 
     bx.append(&title);
     bx.append(&sub);
-    row.set_child(Some(&bx));
+    outer.append(&bx);
+    row.set_child(Some(&outer));
     row
 }
 
@@ -126,6 +184,8 @@ pub fn build_device_row(
     hbox.set_margin_bottom(6);
     hbox.set_margin_start((12 + depth.min(4) * 14) as i32);
     hbox.set_margin_end(8);
+
+    hbox.append(&row_icon(device_icon_name(dev)));
 
     let text_box = GtkBox::new(Orientation::Vertical, 1);
     text_box.set_hexpand(true);
@@ -151,10 +211,7 @@ pub fn build_device_row(
     let sub_text = if let Some(p) = phys {
         format!("{}{power_str}", p.display_label)
     } else {
-        format!(
-            "{} • {}:{}{power_str}",
-            dev.sys_name, dev.vendor_id, dev.product_id
-        )
+        format!("{}{power_str}", dev.sys_name)
     };
     let sub = Label::new(Some(&sub_text));
     sub.set_xalign(0.0);
@@ -167,7 +224,10 @@ pub fn build_device_row(
     hbox.append(&text_box);
 
     if has_diag {
-        hbox.append(&pill_label("!", "badge-warning"));
+        let warn = Image::from_icon_name("dialog-warning-symbolic");
+        warn.add_css_class("warning");
+        warn.set_tooltip_text(Some("Has diagnostic warning"));
+        hbox.append(&warn);
     }
     hbox.append(&speed_badge(dev.speed_tier));
 
@@ -183,6 +243,8 @@ pub fn build_empty_phys_port_row(port: &PhysicalUsbPort) -> ListBoxRow {
     hbox.set_margin_start(12);
     hbox.set_margin_end(8);
 
+    hbox.append(&row_icon("usb-disk-symbolic"));
+
     let text_box = GtkBox::new(Orientation::Vertical, 1);
     text_box.set_hexpand(true);
 
@@ -197,7 +259,7 @@ pub fn build_empty_phys_port_row(port: &PhysicalUsbPort) -> ListBoxRow {
     } else {
         format!("ctrl max {}", port.max_speed_tier.short_badge())
     };
-    let sub = Label::new(Some(&format!("Empty • {} • {speed_hint}", port.connect_type)));
+    let sub = Label::new(Some(&format!("{} • {speed_hint}", port.connect_type)));
     sub.set_xalign(0.0);
     sub.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     sub.add_css_class("caption");
@@ -219,6 +281,8 @@ pub fn build_empty_hub_port_row(port: &UsbPort, depth: usize) -> ListBoxRow {
     hbox.set_margin_bottom(5);
     hbox.set_margin_start((12 + depth.min(4) * 14) as i32);
     hbox.set_margin_end(8);
+
+    hbox.append(&row_icon("usb-disk-symbolic"));
 
     let text_box = GtkBox::new(Orientation::Vertical, 1);
     text_box.set_hexpand(true);
@@ -249,6 +313,8 @@ pub fn build_typec_row(port: &TypeCPort) -> ListBoxRow {
     hbox.set_margin_start(12);
     hbox.set_margin_end(8);
 
+    hbox.append(&row_icon("usb-disk-symbolic"));
+
     let text_box = GtkBox::new(Orientation::Vertical, 1);
     text_box.set_hexpand(true);
 
@@ -257,14 +323,14 @@ pub fn build_typec_row(port: &TypeCPort) -> ListBoxRow {
     title.set_ellipsize(gtk4::pango::EllipsizeMode::End);
 
     let sub_text = if port.partner.is_some() {
-        let mode = port.power_operation_mode.as_deref().unwrap_or("Connected");
-        if let Some(w) = port.power_supply.as_ref().and_then(|ps| ps.power_now_w) {
-            format!("USB-C PD • {w:.1} W • {mode}")
-        } else {
-            format!("USB-C • {mode}")
-        }
+        let mode = port
+            .power_operation_mode
+            .as_deref()
+            .map(format_typec_mode)
+            .unwrap_or("Connected");
+        format!("{mode} • Active")
     } else {
-        "USB-C • Empty".to_string()
+        "Unplugged".to_string()
     };
     let sub = Label::new(Some(&sub_text));
     sub.set_xalign(0.0);
@@ -296,9 +362,7 @@ pub fn build_thunderbolt_row(tb: &ThunderboltDevice) -> ListBoxRow {
     hbox.set_margin_start(12);
     hbox.set_margin_end(8);
 
-    let tb_icon = Image::from_icon_name("thunderbolt-symbolic");
-    tb_icon.add_css_class("dim-label");
-    hbox.append(&tb_icon);
+    hbox.append(&row_icon("thunderbolt-symbolic"));
 
     let text_box = GtkBox::new(Orientation::Vertical, 1);
     text_box.set_hexpand(true);

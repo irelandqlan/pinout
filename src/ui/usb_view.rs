@@ -485,7 +485,7 @@ fn rebuild_usb_list(
                 || ctrl.pci_address.to_ascii_lowercase().contains(&q);
 
             if !ctrl_rows.is_empty() || (ctrl_matches && filter == UsbFilter::All) {
-                list.append(&build_controller_row(ctrl));
+                list.append(&build_controller_row(ctrl, !new_items.is_empty()));
                 new_items.push(UsbItemKey::Controller(ctrl_idx));
                 for (r, item) in ctrl_rows {
                     list.append(&r);
