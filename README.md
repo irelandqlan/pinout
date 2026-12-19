@@ -17,13 +17,14 @@
     <a href="#installation">Install</a> &bull;
     <a href="#features">Features</a> &bull;
     <a href="#limitations">Limitations</a> &bull;
+    <a href="docs/SCREENSHOTS.md">Screenshots</a> &bull;
     <a href="CONTRIBUTING.md">Contributing</a> &bull;
     <a href="https://github.com/irelandqlan/pinout/issues">Issues</a>
   </p>
 
-  <!-- Drop a screenshot at docs/screenshots/readme/screenshot-combined.png and uncomment:
-  <img src="docs/screenshots/readme/screenshot-combined.png" alt="Pinout Preview" width="850">
-  -->
+  <a href="docs/SCREENSHOTS.md">
+    <img src="docs/screenshots/readme/screenshot-combined.png" alt="Pinout Preview" width="850">
+  </a>
 </div>
 
 Pinout shows what is plugged into your computer and which ports are still open. It is inspired by *whatcable-linux* and built with Rust, GTK4, and Libadwaita.
