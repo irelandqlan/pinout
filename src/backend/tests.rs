@@ -179,4 +179,26 @@ Node 0x05 [Pin Complex]
         assert!(!snap.diagnostics.is_empty());
         assert!(!demo_events().is_empty());
     }
+
+    #[test]
+    fn test_thunderbolt_pci_fallback() {
+        use crate::backend::thunderbolt::scan_thunderbolt_devices_from;
+        let base = std::env::temp_dir().join("pinout-test-tb-pci");
+        let _ = std::fs::remove_dir_all(&base);
+        let tb_root = base.join("tb");
+        let pci_root = base.join("pci");
+        let dev_dir = pci_root.join("0000:00:0d.2");
+        std::fs::create_dir_all(&dev_dir).unwrap();
+        std::fs::write(dev_dir.join("class"), "0x0c0340\n").unwrap();
+        std::fs::write(dev_dir.join("vendor"), "0x8086\n").unwrap();
+        std::fs::write(dev_dir.join("device"), "0x9a1f\n").unwrap();
+        std::fs::write(dev_dir.join("power_state"), "D3cold\n").unwrap();
+
+        let devices = scan_thunderbolt_devices_from(&tb_root, &pci_root);
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].sys_name, "0000:00:0d.2");
+        assert_eq!(devices[0].generation, Some(4));
+        assert!(devices[0].is_domain);
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

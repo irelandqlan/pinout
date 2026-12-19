@@ -50,6 +50,20 @@ impl TypeCView {
             return;
         }
 
+        if snapshot.typec_ports.is_empty() && !snapshot.thunderbolt_devices.is_empty() {
+            let note_grp = adw::PreferencesGroup::new();
+            let note_row = adw::ActionRow::builder()
+                .title("No /sys/class/typec (USB-C PD) Interface Exposed")
+                .subtitle(
+                    "Your system exposes Thunderbolt/USB4 hardware below, but firmware does not \
+                     expose UCSI USB-C Power Delivery or E-Marker telemetry. USB-C data devices \
+                     still appear under the USB tab when plugged in.",
+                )
+                .build();
+            note_grp.add(&note_row);
+            self.content.append(&note_grp);
+        }
+
         // USB-C Ports
         for port in &snapshot.typec_ports {
             let grp = adw::PreferencesGroup::builder()
@@ -257,7 +271,10 @@ impl TypeCView {
                     exp.add_row(&kv_row("Authorized", auth));
                 }
                 if let Some(sec) = &tb.security_level {
-                    exp.add_row(&kv_row("Security Level", sec));
+                    exp.add_row(&kv_row("Security / State", sec));
+                }
+                if let Some(drv) = tb.raw_sysfs.get("driver") {
+                    exp.add_row(&kv_row_mono("Kernel Driver", drv));
                 }
                 if let Some(nvm) = &tb.nvm_version {
                     exp.add_row(&kv_row_mono("NVM Firmware", nvm));
@@ -265,6 +282,7 @@ impl TypeCView {
                 if let Some(uid) = &tb.unique_id {
                     exp.add_row(&kv_row_mono("UUID", uid));
                 }
+                exp.add_row(&kv_row_mono("Sysfs Path", &tb.sysfs_path));
                 tb_grp.add(&exp);
             }
             self.content.append(&tb_grp);
