@@ -76,14 +76,15 @@ impl UsbView {
         // Left sidebar: flush GNOME HIG layout (controls padded, .navigation-sidebar flush)
         let sidebar = GtkBox::new(Orientation::Vertical, 0);
 
-        let controls = GtkBox::new(Orientation::Horizontal, 6);
+        let controls = GtkBox::new(Orientation::Horizontal, 0);
+        controls.add_css_class("linked");
         controls.set_margin_top(10);
         controls.set_margin_bottom(6);
         controls.set_margin_start(12);
         controls.set_margin_end(12);
 
         let search = SearchEntry::builder()
-            .placeholder_text("Filter devices, ports, TB…")
+            .placeholder_text("Search devices, ports…")
             .hexpand(true)
             .build();
         controls.append(&search);
