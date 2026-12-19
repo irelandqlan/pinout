@@ -59,8 +59,11 @@ flatpak install io.github.irelandqlan.Pinout.flatpak
 Or build it locally:
 
 ```bash
-just flatpak-build
-just flatpak-run
+git clone https://github.com/irelandqlan/pinout.git
+cd pinout
+
+just flatpak build
+just flatpak run
 ```
 
 > **Permissions:** Pinout reads `/sys`, `/proc/asound`, `NETLINK_KOBJECT_UEVENT`, and host `usb.ids` / `pci.ids`, so the Flatpak uses `--device=all`, `--share=network`, and `--filesystem=host:ro`. It is distributed via GitHub Releases rather than Flathub.
@@ -69,6 +72,9 @@ just flatpak-run
 
 ```bash
 sudo dnf install gcc pkgconf-pkg-config gtk4-devel libadwaita-devel cargo rust alsa-utils hwdata
+git clone https://github.com/irelandqlan/pinout.git
+cd pinout
+
 just run        # or: cargo run --release
 just demo       # simulated data
 just test       # unit tests

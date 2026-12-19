@@ -7,7 +7,7 @@ Thanks for contributing!
 - Active development happens on `develop`; releases are merged into `master` and tagged `vX.Y.Z`.
 - Run `just test` (or `cargo test`) before opening a pull request.
 - Run `just demo` to test UI changes across all tabs with privacy-safe simulated data (USB, USB-C PD, Thunderbolt, Displays, Network, Audio jacks, NVMe, SATA, Diagnostics, and Events).
-- Run `just flatpak-build` and `just flatpak-run` to verify the Flatpak package locally.
+- Run `just flatpak build` and `just flatpak run` to verify the Flatpak package locally.
 
 ## Dependencies
 
