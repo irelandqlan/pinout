@@ -1,4 +1,4 @@
-use crate::backend::hwids::{pnp_manufacturer_name, HwIds};
+use crate::backend::hwids::{HwIds, format_vendor_device, pnp_manufacturer_name};
 use crate::backend::model::{DisplayPort, EdidInfo, EdidTiming};
 use crate::backend::sysfs::{read_attr, read_u32};
 use std::fs;
@@ -118,14 +118,8 @@ fn resolve_gpu_info(connector_path: &Path) -> (Option<String>, Option<String>) {
     let ids = HwIds::global();
     let gpu_name = match (vendor.as_deref(), device.as_deref()) {
         (Some(v), Some(d)) => {
-            let vn = ids.pci_vendor(v);
-            let dn = ids.pci_device(v, d);
-            match (vn, dn) {
-                (Some(vn), Some(dn)) => Some(format!("{vn} {dn}")),
-                (None, Some(dn)) => Some(dn.to_string()),
-                (Some(vn), None) => Some(vn.to_string()),
-                _ => None,
-            }
+            let (vn, dn) = ids.pci_pair(v, d);
+            format_vendor_device(vn.as_deref(), dn.as_deref())
         }
         _ => None,
     };
@@ -148,7 +142,7 @@ pub fn parse_edid(data: &[u8]) -> Option<EdidInfo> {
     let c2 = (((mfg_raw >> 5) & 0x1f) as u8).saturating_add(b'A' - 1) as char;
     let c3 = ((mfg_raw & 0x1f) as u8).saturating_add(b'A' - 1) as char;
     let manufacturer_pnp = format!("{c1}{c2}{c3}");
-    let manufacturer_name = pnp_manufacturer_name(&manufacturer_pnp);
+    let manufacturer_name = pnp_manufacturer_name(&manufacturer_pnp).into_owned();
 
     let product_code = u16::from_le_bytes([data[10], data[11]]);
     let numeric_serial = u32::from_le_bytes([data[12], data[13], data[14], data[15]]);

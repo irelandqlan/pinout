@@ -3,5 +3,7 @@ pub mod events_view;
 pub mod helpers;
 pub mod overview;
 pub mod ports_view;
+pub mod usb_detail;
+pub mod usb_rows;
 pub mod usb_view;
 pub mod window;

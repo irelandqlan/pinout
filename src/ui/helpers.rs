@@ -44,8 +44,8 @@ pub fn severity_badge(sev: DiagnosticSeverity) -> Label {
 
 pub fn kv_row(title: &str, value: &str) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
-        .title(&esc(title))
-        .subtitle(&esc(value))
+        .title(esc(title))
+        .subtitle(esc(value))
         .subtitle_selectable(true)
         .build();
     row.add_css_class("property");
@@ -55,8 +55,8 @@ pub fn kv_row(title: &str, value: &str) -> adw::ActionRow {
 pub fn kv_row_mono(title: &str, value: &str) -> adw::ActionRow {
     let markup = format!("<span font_family=\"monospace\">{}</span>", esc(value));
     let row = adw::ActionRow::builder()
-        .title(&esc(title))
-        .subtitle(&markup)
+        .title(esc(title))
+        .subtitle(markup)
         .subtitle_selectable(true)
         .build();
     row.add_css_class("property");
@@ -130,14 +130,14 @@ pub fn rename_port_button(
 
     btn.connect_clicked(move |b| {
         let entry = Entry::builder()
-            .placeholder_text(&format!("e.g. Rear Teal USB-A ({default_label})"))
+            .placeholder_text(format!("e.g. Rear Teal USB-A ({default_label})"))
             .text(current_nickname.as_deref().unwrap_or(""))
             .activates_default(true)
             .build();
 
         let dialog = adw::AlertDialog::builder()
             .heading("Rename Physical Port")
-            .body(&format!(
+            .body(format!(
                 "Set a custom label for {default_label}. Leave blank to restore the default name."
             ))
             .extra_child(&entry)

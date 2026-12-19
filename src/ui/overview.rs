@@ -138,24 +138,24 @@ impl OverviewView {
         // 2. Diagnostics (only expanded list if there are findings, otherwise compact healthy row)
         if !snapshot.diagnostics.is_empty() {
             let diag_group = adw::PreferencesGroup::builder()
-                .title(&esc("Diagnostics & Bottleneck Checks"))
-                .description(&esc("Detected speed bottlenecks, cable limits, power issues, or driver warnings"))
+                .title(esc("Diagnostics & Bottleneck Checks"))
+                .description(esc("Detected speed bottlenecks, cable limits, power issues, or driver warnings"))
                 .build();
 
             for d in &snapshot.diagnostics {
                 let row = adw::ExpanderRow::builder()
-                    .title(&esc(&d.title))
-                    .subtitle(&esc(&format!("{} • Target: {}", d.category, d.target_id)))
+                    .title(esc(&d.title))
+                    .subtitle(esc(&format!("{} • Target: {}", d.category, d.target_id)))
                     .build();
                 row.add_suffix(&severity_badge(d.severity));
 
                 let detail_row = adw::ActionRow::builder()
                     .title("Details")
-                    .subtitle(&esc(&d.detail))
+                    .subtitle(esc(&d.detail))
                     .build();
                 let rec_row = adw::ActionRow::builder()
                     .title("Recommendation")
-                    .subtitle(&esc(&d.recommendation))
+                    .subtitle(esc(&d.recommendation))
                     .build();
                 row.add_row(&detail_row);
                 row.add_row(&rec_row);
@@ -175,11 +175,11 @@ impl OverviewView {
         }
 
         let usb_group = adw::PreferencesGroup::builder()
-            .title(&esc(&format!(
+            .title(esc(&format!(
                 "Connected USB Devices ({})",
                 connected_usb.len()
             )))
-            .description(&esc(&format!(
+            .description(esc(&format!(
                 "Total requested USB bus power: {} mA ({:.2} W @ 5V)",
                 summary.total_usb_power_ma,
                 (summary.total_usb_power_ma as f64 * 5.0) / 1000.0
@@ -205,8 +205,8 @@ impl OverviewView {
                     power
                 );
                 let row = adw::ActionRow::builder()
-                    .title(&esc(&dev.display_name()))
-                    .subtitle(&esc(&subtitle))
+                    .title(esc(&dev.display_name()))
+                    .subtitle(esc(&subtitle))
                     .activatable(true)
                     .build();
                 row.add_suffix(&speed_badge(dev.speed_tier));
@@ -229,7 +229,7 @@ impl OverviewView {
             .collect();
 
         let disp_group = adw::PreferencesGroup::builder()
-            .title(&esc(&format!(
+            .title(esc(&format!(
                 "Connected Displays ({})",
                 connected_displays.len()
             )))
@@ -268,8 +268,8 @@ impl OverviewView {
                     .unwrap_or_default();
 
                 let row = adw::ActionRow::builder()
-                    .title(&esc(&format!("{} — {monitor}", d.connector_name)))
-                    .subtitle(&esc(&format!("{} • {mode}{size}", d.connector_type)))
+                    .title(esc(&format!("{} — {monitor}", d.connector_name)))
+                    .subtitle(esc(&format!("{} • {mode}{size}", d.connector_type)))
                     .activatable(true)
                     .build();
                 row.add_suffix(&pill_label("Connected", "badge-connected"));
@@ -310,8 +310,8 @@ impl OverviewView {
             format!("{open_usb3} SuperSpeed (USB 3.x) • {open_usb2} High Speed (USB 2.0)")
         };
         let usb_open_row = adw::ActionRow::builder()
-            .title(&esc(&format!("USB Sockets: {open_usb_total} open")))
-            .subtitle(&esc(&usb_open_sub))
+            .title(esc(&format!("USB Sockets: {open_usb_total} open")))
+            .subtitle(esc(&usb_open_sub))
             .build();
         open_group.add(&usb_open_row);
 
@@ -327,11 +327,11 @@ impl OverviewView {
             empty_disp_names.join(", ")
         };
         let disp_open_row = adw::ActionRow::builder()
-            .title(&esc(&format!(
+            .title(esc(&format!(
                 "Display Outputs: {} open",
                 empty_disp_names.len()
             )))
-            .subtitle(&esc(&disp_open_sub))
+            .subtitle(esc(&disp_open_sub))
             .build();
         open_group.add(&disp_open_row);
 
@@ -341,8 +341,8 @@ impl OverviewView {
                 summary.typec_ports, summary.typec_connected, summary.thunderbolt_devices
             );
             let tc_row = adw::ActionRow::builder()
-                .title(&esc("USB-C & Thunderbolt"))
-                .subtitle(&esc(&tc_sub))
+                .title(esc("USB-C & Thunderbolt"))
+                .subtitle(esc(&tc_sub))
                 .activatable(true)
                 .build();
             let tc_chevron = Image::from_icon_name("go-next-symbolic");
@@ -365,8 +365,8 @@ impl OverviewView {
             summary.nvme_count
         );
         let other_row = adw::ActionRow::builder()
-            .title(&esc("Network, Audio & Storage Ports"))
-            .subtitle(&esc(&other_sub))
+            .title(esc("Network, Audio & Storage Ports"))
+            .subtitle(esc(&other_sub))
             .activatable(true)
             .build();
         let chevron = Image::from_icon_name("go-next-symbolic");

@@ -168,17 +168,17 @@ fn analyze_usb_tree(dev: &UsbDevice, parent_hub_speed: Option<u32>, out: &mut Ve
 
     // 6. Port over-current events & recurse
     for port in &dev.ports {
-        if let Some(oc) = port.over_current_count {
-            if oc > 0 {
-                out.push(Diagnostic {
-                    severity: DiagnosticSeverity::Critical,
-                    category: "Power".to_string(),
-                    target_id: port.id.clone(),
-                    title: format!("Over-current detected on port {} ({oc}x)", port.id),
-                    detail: "The USB controller recorded one or more over-current fault conditions on this physical port.".to_string(),
-                    recommendation: "Unplug the device or cable immediately and check for shorts or excessive power draw.".to_string(),
-                });
-            }
+        if let Some(oc) = port.over_current_count
+            && oc > 0
+        {
+            out.push(Diagnostic {
+                severity: DiagnosticSeverity::Critical,
+                category: "Power".to_string(),
+                target_id: port.id.clone(),
+                title: format!("Over-current detected on port {} ({oc}x)", port.id),
+                detail: "The USB controller recorded one or more over-current fault conditions on this physical port.".to_string(),
+                recommendation: "Unplug the device or cable immediately and check for shorts or excessive power draw.".to_string(),
+            });
         }
         if let Some(child) = &port.device {
             analyze_usb_tree(child, dev.speed_mbps, out);
@@ -187,19 +187,19 @@ fn analyze_usb_tree(dev: &UsbDevice, parent_hub_speed: Option<u32>, out: &mut Ve
 }
 
 fn analyze_typec_port(port: &TypeCPort, out: &mut Vec<Diagnostic>) {
-    if let Some(cable) = &port.cable {
-        if let Some(speed) = &cable.decoded_speed {
-            if speed.contains("USB 2.0 only") && port.partner.is_some() {
-                out.push(Diagnostic {
-                    severity: DiagnosticSeverity::Info,
-                    category: "Cable".to_string(),
-                    target_id: port.name.clone(),
-                    title: format!("USB-C {} uses a USB 2.0-only cable", port.name),
-                    detail: "The cable E-Marker reports USB 2.0 (480 Mbps) maximum data speed — high-speed data and DisplayPort Alt Mode will not work over this cable.".to_string(),
-                    recommendation: "Swap to a USB 3.2 / USB4 full-featured cable for high-speed data or video.".to_string(),
-                });
-            }
-        }
+    if let Some(cable) = &port.cable
+        && let Some(speed) = &cable.decoded_speed
+        && speed.contains("USB 2.0 only")
+        && port.partner.is_some()
+    {
+        out.push(Diagnostic {
+            severity: DiagnosticSeverity::Info,
+            category: "Cable".to_string(),
+            target_id: port.name.clone(),
+            title: format!("USB-C {} uses a USB 2.0-only cable", port.name),
+            detail: "The cable E-Marker reports USB 2.0 (480 Mbps) maximum data speed — high-speed data and DisplayPort Alt Mode will not work over this cable.".to_string(),
+            recommendation: "Swap to a USB 3.2 / USB4 full-featured cable for high-speed data or video.".to_string(),
+        });
     }
 }
 
@@ -223,19 +223,20 @@ fn analyze_thunderbolt(tb: &ThunderboltDevice, out: &mut Vec<Diagnostic>) {
 }
 
 fn analyze_network(net: &NetworkPort, out: &mut Vec<Diagnostic>) {
-    if !net.is_wireless && net.connected {
-        if let Some(spd) = net.speed_mbps {
-            if spd > 0 && spd <= 100 {
-                out.push(Diagnostic {
-                    severity: DiagnosticSeverity::Warning,
-                    category: "Network".to_string(),
-                    target_id: net.interface_name.clone(),
-                    title: format!("Ethernet {} linked at {} Mbps", net.interface_name, spd),
-                    detail: "Wired Ethernet is linked at 10/100 Mbps instead of Gigabit (1000 Mbps) or faster. A damaged cable, Cat5 cable, or old switch port commonly causes this.".to_string(),
-                    recommendation: "Try a Cat5e/Cat6 cable or check the switch/router port speed.".to_string(),
-                });
-            }
-        }
+    if !net.is_wireless
+        && net.connected
+        && let Some(spd) = net.speed_mbps
+        && spd > 0
+        && spd <= 100
+    {
+        out.push(Diagnostic {
+            severity: DiagnosticSeverity::Warning,
+            category: "Network".to_string(),
+            target_id: net.interface_name.clone(),
+            title: format!("Ethernet {} linked at {} Mbps", net.interface_name, spd),
+            detail: "Wired Ethernet is linked at 10/100 Mbps instead of Gigabit (1000 Mbps) or faster. A damaged cable, Cat5 cable, or old switch port commonly causes this.".to_string(),
+            recommendation: "Try a Cat5e/Cat6 cable or check the switch/router port speed.".to_string(),
+        });
     }
 }
 
@@ -251,60 +252,60 @@ fn analyze_nvme(nvme: &NvmeSlot, out: &mut Vec<Diagnostic>) {
         .or(nvme.slot_max_link_speed.as_deref())
         .and_then(|s| pcie_speed_to_gen(s).0);
 
-    if let (Some(c), Some(m)) = (cur_gen, max_gen) {
-        if c < m {
-            let reason = if path_gen == Some(c) {
-                let via = if nvme.is_cpu_direct {
-                    "direct CPU root port"
-                } else {
-                    "upstream chipset/root uplink"
-                };
-                match &nvme.path_bottleneck_pci {
-                    Some(addr) => format!(
-                        "The {via} ({addr}) caps at Gen {c}, so the drive is already running at the full speed of your CPU/motherboard path."
-                    ),
-                    None => format!(
-                        "The {via} caps at Gen {c}, so the drive is already running at the full speed of your CPU/motherboard path."
-                    ),
-                }
+    if let (Some(c), Some(m)) = (cur_gen, max_gen)
+        && c < m
+    {
+        let reason = if path_gen == Some(c) {
+            let via = if nvme.is_cpu_direct {
+                "direct CPU root port"
             } else {
-                "The upstream PCIe chain appears capable of a higher generation — check power saving or BIOS PCIe link speed settings.".to_string()
+                "upstream chipset/root uplink"
             };
-            out.push(Diagnostic {
-                severity: DiagnosticSeverity::Info,
-                category: "Storage".to_string(),
-                target_id: nvme.name.clone(),
-                title: format!(
-                    "NVMe {} ({}) linked at Gen {c} (supports Gen {m})",
-                    nvme.name, nvme.model
+            match &nvme.path_bottleneck_pci {
+                Some(addr) => format!(
+                    "The {via} ({addr}) caps at Gen {c}, so the drive is already running at the full speed of your CPU/motherboard path."
                 ),
-                detail: format!("Current link: {cur_label} • Drive max: {max_label}. {reason}"),
-                recommendation: if path_gen == Some(c) {
-                    "Upgrade the CPU (if on a PCIe 3.0 APU) or use a higher-generation CPU-direct M.2 slot for full peak sequential throughput.".to_string()
-                } else {
-                    "Check BIOS PCIe generation settings for this M.2 slot.".to_string()
-                },
-            });
-        }
+                None => format!(
+                    "The {via} caps at Gen {c}, so the drive is already running at the full speed of your CPU/motherboard path."
+                ),
+            }
+        } else {
+            "The upstream PCIe chain appears capable of a higher generation — check power saving or BIOS PCIe link speed settings.".to_string()
+        };
+        out.push(Diagnostic {
+            severity: DiagnosticSeverity::Info,
+            category: "Storage".to_string(),
+            target_id: nvme.name.clone(),
+            title: format!(
+                "NVMe {} ({}) linked at Gen {c} (supports Gen {m})",
+                nvme.name, nvme.model
+            ),
+            detail: format!("Current link: {cur_label} • Drive max: {max_label}. {reason}"),
+            recommendation: if path_gen == Some(c) {
+                "Upgrade the CPU (if on a PCIe 3.0 APU) or use a higher-generation CPU-direct M.2 slot for full peak sequential throughput.".to_string()
+            } else {
+                "Check BIOS PCIe generation settings for this M.2 slot.".to_string()
+            },
+        });
     }
 
-    if let (Some(cw), Some(mw)) = (nvme.current_link_width, nvme.max_link_width) {
-        if cw < mw {
-            out.push(Diagnostic {
-                severity: DiagnosticSeverity::Warning,
-                category: "Storage".to_string(),
-                target_id: nvme.name.clone(),
-                title: format!(
-                    "NVMe {} running at ×{cw} width (supports ×{mw})",
-                    nvme.name
-                ),
-                detail: format!(
-                    "{} is using fewer PCIe lanes than it supports (×{cw} vs ×{mw}).",
-                    nvme.model
-                ),
-                recommendation: "Check if this M.2 slot shares lanes with SATA/PCIe devices or only provides ×2 lanes.".to_string(),
-            });
-        }
+    if let (Some(cw), Some(mw)) = (nvme.current_link_width, nvme.max_link_width)
+        && cw < mw
+    {
+        out.push(Diagnostic {
+            severity: DiagnosticSeverity::Warning,
+            category: "Storage".to_string(),
+            target_id: nvme.name.clone(),
+            title: format!(
+                "NVMe {} running at ×{cw} width (supports ×{mw})",
+                nvme.name
+            ),
+            detail: format!(
+                "{} is using fewer PCIe lanes than it supports (×{cw} vs ×{mw}).",
+                nvme.model
+            ),
+            recommendation: "Check if this M.2 slot shares lanes with SATA/PCIe devices or only provides ×2 lanes.".to_string(),
+        });
     }
 }
 
@@ -312,16 +313,16 @@ fn analyze_sata(sata: &SataPort, out: &mut Vec<Diagnostic>) {
     if !sata.connected {
         return;
     }
-    if let Some(spd) = &sata.link_speed {
-        if spd.starts_with("1.5") {
-            out.push(Diagnostic {
-                severity: DiagnosticSeverity::Info,
-                category: "Storage".to_string(),
-                target_id: sata.id.clone(),
-                title: format!("SATA port {} linked at 1.5 Gbps", sata.id),
-                detail: "This SATA device is running at SATA I (1.5 Gbps) speed, which may limit SSD throughput.".to_string(),
-                recommendation: "Check the SATA cable or drive capability if this is an SSD.".to_string(),
-            });
-        }
+    if let Some(spd) = &sata.link_speed
+        && spd.starts_with("1.5")
+    {
+        out.push(Diagnostic {
+            severity: DiagnosticSeverity::Info,
+            category: "Storage".to_string(),
+            target_id: sata.id.clone(),
+            title: format!("SATA port {} linked at 1.5 Gbps", sata.id),
+            detail: "This SATA device is running at SATA I (1.5 Gbps) speed, which may limit SSD throughput.".to_string(),
+            recommendation: "Check the SATA cable or drive capability if this is an SSD.".to_string(),
+        });
     }
 }

@@ -85,9 +85,10 @@ pub fn scan_typec_ports_from(typec_root: &Path, power_supply_root: &Path) -> Vec
 }
 
 fn read_partner(dir: &Path, name: &str) -> TypeCPartner {
-    let supports_usb_power_delivery =
-        read_attr(dir, "supports_usb_power_delivery").as_deref() == Some("yes")
-            || read_attr(dir, "supports_usb_power_delivery").as_deref() == Some("1");
+    let supports_usb_power_delivery = matches!(
+        read_attr(dir, "supports_usb_power_delivery").as_deref(),
+        Some("yes") | Some("1")
+    );
 
     let identity_dir = dir.join("identity");
     let id_header_vdo = read_attr(&identity_dir, "id_header");
@@ -246,7 +247,7 @@ fn read_pdos(dir: &Path) -> Vec<PowerDeliveryPdo> {
                 max_voltage_mv.unwrap_or(0) as f64 / 1000.0,
                 max_power_mw.unwrap_or(0) as f64 / 1000.0,
             ),
-            _ => format!("{pdo_type}"),
+            _ => pdo_type.clone(),
         };
 
         pdos.push(PowerDeliveryPdo {
@@ -280,7 +281,7 @@ fn read_alt_modes(dir: &Path) -> Vec<TypeCAltMode> {
             let active = read_attr(&path, "active").map(|s| s == "yes" || s == "1");
             modes.push(TypeCAltMode {
                 name,
-                svid_name: svid_name(&svid),
+                svid_name: svid_name(&svid).into_owned(),
                 svid,
                 mode: read_attr(&path, "mode"),
                 vdo: read_attr(&path, "vdo"),

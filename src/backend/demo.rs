@@ -7,6 +7,7 @@ use crate::backend::model::{
 };
 use chrono::{Duration, Local};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// Build a rich, privacy-safe simulated `SystemSnapshot` covering every tab for `--demo` screenshots.
 pub fn demo_snapshot() -> SystemSnapshot {
@@ -72,6 +73,7 @@ fn demo_raw_sysfs(entries: &[(&str, &str)]) -> BTreeMap<String, String> {
         .collect()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn make_usb_device(
     sys_name: &str,
     bus_num: u32,
@@ -308,7 +310,7 @@ fn demo_usb_controllers() -> Vec<UsbController> {
             peer_port: None,
             physical_location: None,
             location_raw: None,
-            device: Some(Box::new(ssd_t7)),
+            device: Some(Arc::new(ssd_t7)),
         },
         UsbPort {
             id: "2-1-port3".to_string(),
@@ -322,7 +324,7 @@ fn demo_usb_controllers() -> Vec<UsbController> {
             peer_port: None,
             physical_location: None,
             location_raw: None,
-            device: Some(Box::new(keychron)),
+            device: Some(Arc::new(keychron)),
         },
     ];
 
@@ -482,7 +484,7 @@ fn demo_usb_controllers() -> Vec<UsbController> {
                     }),
                     location_raw: Some("0x80000001".to_string()),
                     sysfs_path: "/sys/bus/usb/devices/2-0:1.0/usb2-port1".to_string(),
-                    device: Some(Box::new(dock_hub)),
+                    device: Some(Arc::new(dock_hub)),
                 },
                 PhysicalUsbPort {
                     storage_key: "0000:00:0d.0/usb2-port2".to_string(),
@@ -509,7 +511,7 @@ fn demo_usb_controllers() -> Vec<UsbController> {
                     }),
                     location_raw: Some("0x80000002".to_string()),
                     sysfs_path: "/sys/bus/usb/devices/2-0:1.0/usb2-port2".to_string(),
-                    device: Some(Box::new(bottleneck_ssd)),
+                    device: Some(Arc::new(bottleneck_ssd)),
                 },
                 PhysicalUsbPort {
                     storage_key: "0000:00:0d.0/usb2-port3".to_string(),
@@ -574,7 +576,7 @@ fn demo_usb_controllers() -> Vec<UsbController> {
                     }),
                     location_raw: Some("0x80000004".to_string()),
                     sysfs_path: "/sys/bus/usb/devices/4-0:1.0/usb4-port1".to_string(),
-                    device: Some(Box::new(facecam)),
+                    device: Some(Arc::new(facecam)),
                 },
                 PhysicalUsbPort {
                     storage_key: "0000:0b:00.3/usb4-port2".to_string(),
@@ -595,7 +597,7 @@ fn demo_usb_controllers() -> Vec<UsbController> {
                     physical_location: None,
                     location_raw: None,
                     sysfs_path: "/sys/bus/usb/devices/4-0:1.0/usb4-port2".to_string(),
-                    device: Some(Box::new(scarlett)),
+                    device: Some(Arc::new(scarlett)),
                 },
                 PhysicalUsbPort {
                     storage_key: "0000:0b:00.3/usb4-port3".to_string(),
@@ -616,7 +618,7 @@ fn demo_usb_controllers() -> Vec<UsbController> {
                     physical_location: None,
                     location_raw: None,
                     sysfs_path: "/sys/bus/usb/devices/4-0:1.0/usb4-port3".to_string(),
-                    device: Some(Box::new(mouse)),
+                    device: Some(Arc::new(mouse)),
                 },
                 PhysicalUsbPort {
                     storage_key: "0000:0b:00.3/usb4-port4".to_string(),

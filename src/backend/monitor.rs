@@ -2,89 +2,88 @@ use crate::backend::model::{EventKind, HotplugEvent, SystemSnapshot, UsbDevice};
 use chrono::Local;
 use std::collections::BTreeMap;
 use std::mem;
-use std::sync::mpsc::Sender;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
-/// Spawns a background thread listening on Linux `NETLINK_KOBJECT_UEVENT` for instant
-/// USB, Type-C, Thunderbolt, and DRM hotplug notifications. Sends a `String` subsystem
-/// tag over `tx` whenever a relevant kernel event arrives (debounced slightly so sysfs settles).
-pub fn spawn_uevent_monitor(tx: Sender<String>) {
-    thread::spawn(move || {
-        let sock = unsafe {
-            libc::socket(
-                libc::AF_NETLINK,
-                libc::SOCK_DGRAM | libc::SOCK_CLOEXEC,
-                libc::NETLINK_KOBJECT_UEVENT,
+const RELEVANT_SUBSYSTEMS: &[&str] = &[
+    "usb",
+    "typec",
+    "thunderbolt",
+    "drm",
+    "power_supply",
+    "net",
+    "sound",
+];
+
+/// Open a non-blocking Linux `NETLINK_KOBJECT_UEVENT` socket for zero-thread,
+/// event-driven hotplug monitoring directly on the GLib main loop.
+pub fn open_uevent_socket() -> Option<OwnedFd> {
+    let sock = unsafe {
+        libc::socket(
+            libc::AF_NETLINK,
+            libc::SOCK_DGRAM | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
+            libc::NETLINK_KOBJECT_UEVENT,
+        )
+    };
+    if sock < 0 {
+        return None;
+    }
+    let fd = unsafe { OwnedFd::from_raw_fd(sock) };
+
+    let mut addr: libc::sockaddr_nl = unsafe { mem::zeroed() };
+    addr.nl_family = libc::AF_NETLINK as u16;
+    addr.nl_pid = 0; // kernel assigns pid
+    addr.nl_groups = 1; // kernel uevents
+
+    let bind_res = unsafe {
+        libc::bind(
+            fd.as_raw_fd(),
+            &addr as *const libc::sockaddr_nl as *const libc::sockaddr,
+            mem::size_of::<libc::sockaddr_nl>() as libc::socklen_t,
+        )
+    };
+    if bind_res < 0 {
+        return None;
+    }
+
+    Some(fd)
+}
+
+/// Drain all pending uevent datagrams from a non-blocking netlink socket and return
+/// whether any event belonged to a hardware subsystem Pinout tracks.
+pub fn drain_relevant_uevents(fd: &OwnedFd) -> bool {
+    let mut buf = [0u8; 4096];
+    let mut relevant = false;
+
+    loop {
+        let n = unsafe {
+            libc::recv(
+                fd.as_raw_fd(),
+                buf.as_mut_ptr() as *mut libc::c_void,
+                buf.len(),
+                0,
             )
         };
-        if sock < 0 {
-            return;
+        if n <= 0 {
+            break;
         }
-
-        let mut addr: libc::sockaddr_nl = unsafe { mem::zeroed() };
-        addr.nl_family = libc::AF_NETLINK as u16;
-        addr.nl_pid = 0; // kernel assigns pid
-        addr.nl_groups = 1; // kernel uevents
-
-        let bind_res = unsafe {
-            libc::bind(
-                sock,
-                &addr as *const libc::sockaddr_nl as *const libc::sockaddr,
-                mem::size_of::<libc::sockaddr_nl>() as libc::socklen_t,
-            )
-        };
-        if bind_res < 0 {
-            unsafe { libc::close(sock) };
-            return;
+        if relevant {
+            // Keep draining the socket buffer so we don't spin on stale events.
+            continue;
         }
-
-        let mut buf = [0u8; 8192];
-        let mut last_sent = Instant::now() - Duration::from_secs(5);
-
-        loop {
-            let n = unsafe {
-                libc::recv(
-                    sock,
-                    buf.as_mut_ptr() as *mut libc::c_void,
-                    buf.len(),
-                    0,
-                )
-            };
-            if n <= 0 {
-                thread::sleep(Duration::from_millis(250));
-                continue;
-            }
-            let slice = &buf[..n as usize];
-            let mut subsystem: Option<&str> = None;
-            for part in slice.split(|&b| b == 0) {
-                if let Ok(s) = std::str::from_utf8(part) {
-                    if let Some(sub) = s.strip_prefix("SUBSYSTEM=") {
-                        subsystem = Some(sub);
-                        break;
-                    }
+        let slice = &buf[..n as usize];
+        for part in slice.split(|&b| b == 0) {
+            if let Ok(s) = std::str::from_utf8(part)
+                && let Some(sub) = s.strip_prefix("SUBSYSTEM=")
+            {
+                if RELEVANT_SUBSYSTEMS.contains(&sub) {
+                    relevant = true;
                 }
-            }
-
-            if let Some(sub) = subsystem {
-                if matches!(
-                    sub,
-                    "usb" | "typec" | "thunderbolt" | "drm" | "power_supply" | "net" | "sound"
-                ) {
-                    if last_sent.elapsed() >= Duration::from_millis(300) {
-                        // Brief settle delay so kernel finishes creating sysfs files
-                        thread::sleep(Duration::from_millis(180));
-                        last_sent = Instant::now();
-                        if tx.send(sub.to_string()).is_err() {
-                            break;
-                        }
-                    }
-                }
+                break;
             }
         }
+    }
 
-        unsafe { libc::close(sock) };
-    });
+    relevant
 }
 
 /// Diff two `SystemSnapshot`s to generate human-readable `HotplugEvent` entries.
@@ -112,7 +111,7 @@ pub fn diff_snapshots(prev: &SystemSnapshot, next: &SystemSnapshot) -> Vec<Hotpl
                 timestamp: now,
                 subsystem: "USB".to_string(),
                 kind: EventKind::Connected,
-                target_id: id.clone(),
+                target_id: (*id).to_string(),
                 summary: format!("{} connected", dev.display_name()),
                 details: format!(
                     "Bus {} Dev {} • {} • {}",
@@ -132,7 +131,7 @@ pub fn diff_snapshots(prev: &SystemSnapshot, next: &SystemSnapshot) -> Vec<Hotpl
                 timestamp: now,
                 subsystem: "USB".to_string(),
                 kind: EventKind::Disconnected,
-                target_id: id.clone(),
+                target_id: (*id).to_string(),
                 summary: format!("{} disconnected", dev.display_name()),
                 details: format!("Was at {} ({}:{})", dev.sys_name, dev.vendor_id, dev.product_id),
             });
@@ -147,8 +146,8 @@ pub fn diff_snapshots(prev: &SystemSnapshot, next: &SystemSnapshot) -> Vec<Hotpl
                 let monitor = d
                     .edid
                     .as_ref()
-                    .and_then(|e| e.model_name.clone())
-                    .unwrap_or_else(|| "Monitor".to_string());
+                    .and_then(|e| e.model_name.as_deref())
+                    .unwrap_or("Monitor");
                 events.push(HotplugEvent {
                     timestamp: now,
                     subsystem: "Display".to_string(),
@@ -273,9 +272,9 @@ pub fn diff_snapshots(prev: &SystemSnapshot, next: &SystemSnapshot) -> Vec<Hotpl
     events
 }
 
-fn collect_usb_map<'a>(dev: &'a UsbDevice, map: &mut BTreeMap<String, &'a UsbDevice>) {
+fn collect_usb_map<'a>(dev: &'a UsbDevice, map: &mut BTreeMap<&'a str, &'a UsbDevice>) {
     if !dev.is_root_hub {
-        map.insert(dev.sys_name.clone(), dev);
+        map.insert(dev.sys_name.as_str(), dev);
     }
     for port in &dev.ports {
         if let Some(child) = &port.device {

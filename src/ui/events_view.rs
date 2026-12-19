@@ -5,12 +5,15 @@ use gtk4::{Box as GtkBox, Button, Orientation, PolicyType, ScrolledWindow};
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::rc::Rc;
+
+const MAX_EVENTS: usize = 200;
 
 pub struct EventsView {
     pub widget: ScrolledWindow,
     content: GtkBox,
-    events: Rc<RefCell<Vec<HotplugEvent>>>,
+    events: Rc<RefCell<VecDeque<HotplugEvent>>>,
 }
 
 impl EventsView {
@@ -32,7 +35,7 @@ impl EventsView {
             .child(&clamp)
             .build();
 
-        let events = Rc::new(RefCell::new(Vec::new()));
+        let events = Rc::new(RefCell::new(VecDeque::new()));
         let view = Self {
             widget,
             content,
@@ -49,9 +52,9 @@ impl EventsView {
         {
             let mut list = self.events.borrow_mut();
             for ev in new_events {
-                list.insert(0, ev);
+                list.push_front(ev);
             }
-            list.truncate(200);
+            list.truncate(MAX_EVENTS);
         }
         self.render();
     }
@@ -91,15 +94,15 @@ impl EventsView {
         }
 
         let grp = adw::PreferencesGroup::builder()
-            .title(&format!("Hotplug Timeline ({} event(s))", list.len()))
+            .title(format!("Hotplug Timeline ({} event(s))", list.len()))
             .header_suffix(&clear_btn)
             .build();
 
         for ev in list.iter() {
             let time_str = ev.timestamp.format("%H:%M:%S").to_string();
             let row = adw::ActionRow::builder()
-                .title(&esc(&ev.summary))
-                .subtitle(&esc(&format!("{time_str} • {} • {}", ev.subsystem, ev.details)))
+                .title(esc(&ev.summary))
+                .subtitle(esc(&format!("{time_str} • {} • {}", ev.subsystem, ev.details)))
                 .build();
 
             let badge = match ev.kind {

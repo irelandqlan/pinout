@@ -17,7 +17,7 @@ pub struct DisplayView {
     pub content_page: adw::NavigationPage,
     list: ListBox,
     detail_box: GtkBox,
-    ports: Rc<RefCell<Vec<DisplayPort>>>,
+    snapshot: Rc<RefCell<Option<Rc<SystemSnapshot>>>>,
 }
 
 impl DisplayView {
@@ -74,10 +74,10 @@ impl DisplayView {
         split_view.set_sidebar(Some(&sidebar_page));
         split_view.set_content(Some(&content_page));
 
-        let ports: Rc<RefCell<Vec<DisplayPort>>> = Rc::new(RefCell::new(Vec::new()));
+        let snapshot: Rc<RefCell<Option<Rc<SystemSnapshot>>>> = Rc::new(RefCell::new(None));
 
         {
-            let ports_ref = Rc::clone(&ports);
+            let snap_ref = Rc::clone(&snapshot);
             let detail_ref = detail_box.clone();
             let content_page_ref = content_page.clone();
             list.connect_row_selected(move |_, row| {
@@ -88,7 +88,9 @@ impl DisplayView {
                 if idx < 0 {
                     return;
                 }
-                if let Some(port) = ports_ref.borrow().get(idx as usize) {
+                if let Some(snap) = snap_ref.borrow().as_deref()
+                    && let Some(port) = snap.display_ports.get(idx as usize)
+                {
                     content_page_ref.set_title(&port.connector_name);
                     render_display_detail(&detail_ref, port);
                 }
@@ -107,13 +109,13 @@ impl DisplayView {
             content_page,
             list,
             detail_box,
-            ports,
+            snapshot,
         }
     }
 
-    pub fn update(&self, snapshot: &SystemSnapshot) {
+    pub fn update(&self, snapshot: Rc<SystemSnapshot>) {
         clear_listbox(&self.list);
-        *self.ports.borrow_mut() = snapshot.display_ports.clone();
+        *self.snapshot.borrow_mut() = Some(Rc::clone(&snapshot));
 
         for port in &snapshot.display_ports {
             let row = ListBoxRow::new();
@@ -204,12 +206,16 @@ impl DisplayView {
 
     /// Select a display port by its DRM `id` (e.g. `card2-DP-2`) and open its detail view.
     pub fn select_display(&self, id: &str) {
-        let target_idx = self.ports.borrow().iter().position(|p| p.id == id);
-        if let Some(idx) = target_idx {
-            if let Some(row) = self.list.row_at_index(idx as i32) {
-                self.list.select_row(Some(&row));
-                self.widget.set_show_content(true);
-            }
+        let target_idx = self
+            .snapshot
+            .borrow()
+            .as_deref()
+            .and_then(|s| s.display_ports.iter().position(|p| p.id == id));
+        if let Some(idx) = target_idx
+            && let Some(row) = self.list.row_at_index(idx as i32)
+        {
+            self.list.select_row(Some(&row));
+            self.widget.set_show_content(true);
         }
     }
 }
@@ -270,7 +276,7 @@ fn render_display_detail(detail_box: &GtkBox, port: &DisplayPort) {
 
     // Connector / Port Hardware Details
     let port_grp = adw::PreferencesGroup::builder()
-        .title(&esc("Port & Output Interface"))
+        .title(esc("Port & Output Interface"))
         .build();
     port_grp.add(&kv_row("Connector", &port.connector_name));
     port_grp.add(&kv_row("Connector Type", &port.connector_type));
@@ -295,8 +301,8 @@ fn render_display_detail(detail_box: &GtkBox, port: &DisplayPort) {
     // EDID Details (when connected)
     if let Some(edid) = &port.edid {
         let edid_grp = adw::PreferencesGroup::builder()
-            .title(&esc("Monitor Identity & EDID"))
-            .description(&esc(&format!(
+            .title(esc("Monitor Identity & EDID"))
+            .description(esc(&format!(
                 "EDID v{} ({} bytes, {} extension block(s))",
                 edid.edid_version, edid.raw_size, edid.extension_blocks
             )))
@@ -379,11 +385,11 @@ fn render_display_detail(detail_box: &GtkBox, port: &DisplayPort) {
             .title("Reported Display Modes")
             .build();
         let exp = adw::ExpanderRow::builder()
-            .title(&esc(&format!("{} supported resolution(s)", port.modes.len())))
-            .subtitle(&esc(&format!("Top mode: {}", port.modes[0])))
+            .title(esc(&format!("{} supported resolution(s)", port.modes.len())))
+            .subtitle(esc(&format!("Top mode: {}", port.modes[0])))
             .build();
         for m in &port.modes {
-            let r = adw::ActionRow::builder().title(&esc(m)).build();
+            let r = adw::ActionRow::builder().title(esc(m)).build();
             r.add_css_class("monospace-value");
             exp.add_row(&r);
         }

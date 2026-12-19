@@ -103,15 +103,13 @@ pub fn scan_thunderbolt_devices_from(tb_root: &Path, pci_root: &Path) -> Vec<Thu
 
             let vendor_id = read_attr(&path, "vendor");
             let device_id = read_attr(&path, "device");
-            let vendor_name = vendor_id
-                .as_deref()
-                .and_then(|v| ids.pci_vendor(v))
-                .map(String::from);
-            let device_name = match (vendor_id.as_deref(), device_id.as_deref()) {
-                (Some(v), Some(d)) => ids.pci_device(v, d).map(String::from),
-                _ => None,
-            }
-            .or_else(|| Some("Thunderbolt / USB4 Host Controller".to_string()));
+            let (vendor_name, device_name) = match (vendor_id.as_deref(), device_id.as_deref()) {
+                (Some(v), Some(d)) => ids.pci_pair(v, d),
+                (Some(v), None) => (ids.pci_vendor(v), None),
+                _ => (None, None),
+            };
+            let device_name =
+                device_name.or_else(|| Some("Thunderbolt / USB4 Host Controller".to_string()));
 
             let power_state = read_attr(&path, "power_state");
             let mut raw = collect_raw_sysfs(&path);

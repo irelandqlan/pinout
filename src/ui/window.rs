@@ -1,8 +1,8 @@
 use crate::backend::demo;
 use crate::backend::export::{snapshot_to_json, snapshot_to_markdown};
 use crate::backend::model::SystemSnapshot;
-use crate::backend::monitor::{diff_snapshots, spawn_uevent_monitor};
-use crate::backend::scan_system;
+use crate::backend::monitor::{diff_snapshots, drain_relevant_uevents, open_uevent_socket};
+use crate::backend::scan_system_with_store;
 use crate::backend::store::PortStore;
 use crate::ui::display_view::DisplayView;
 use crate::ui::events_view::EventsView;
@@ -14,11 +14,36 @@ use gtk4::prelude::*;
 use gtk4::{gio, glib, Button, CssProvider, FileDialog, MenuButton};
 use libadwaita as adw;
 use libadwaita::prelude::{AdwApplicationWindowExt, AdwDialogExt, NavigationPageExt};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs;
+use std::os::fd::AsRawFd;
 use std::rc::Rc;
-use std::sync::mpsc;
 use std::time::Duration;
+
+type RefreshHook = Rc<RefCell<Option<Rc<dyn Fn(bool)>>>>;
+
+const BUNDLED_ICONS: &[(&str, &str, &[u8])] = &[
+    (
+        "filter-symbolic",
+        "filter-symbolic.svg",
+        include_bytes!("../../data/icons/filter-symbolic.svg"),
+    ),
+    (
+        "usb-disk-symbolic",
+        "usb-disk-symbolic.svg",
+        include_bytes!("../../data/icons/usb-disk-symbolic.svg"),
+    ),
+    (
+        "stereo-jack-symbolic",
+        "stereo-jack-symbolic.svg",
+        include_bytes!("../../data/icons/stereo-jack-symbolic.svg"),
+    ),
+    (
+        "thunderbolt-symbolic",
+        "thunderbolt-symbolic.svg",
+        include_bytes!("../../data/icons/thunderbolt-symbolic.svg"),
+    ),
+];
 
 pub fn load_css() {
     let provider = CssProvider::new();
@@ -30,53 +55,43 @@ pub fn load_css() {
             gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
         );
 
-        // Register bundled symbolic icons (works from any cwd, native or Flatpak)
-        let icons_dir = std::env::temp_dir()
-            .join("pinout-icons")
-            .join("hicolor")
-            .join("scalable")
-            .join("actions");
-        if fs::create_dir_all(&icons_dir).is_ok() {
-            let bundled: &[(&str, &[u8])] = &[
-                (
-                    "filter-symbolic.svg",
-                    include_bytes!("../../data/icons/filter-symbolic.svg"),
-                ),
-                (
-                    "usb-disk-symbolic.svg",
-                    include_bytes!("../../data/icons/usb-disk-symbolic.svg"),
-                ),
-                (
-                    "stereo-jack-symbolic.svg",
-                    include_bytes!("../../data/icons/stereo-jack-symbolic.svg"),
-                ),
-                (
-                    "thunderbolt-symbolic.svg",
-                    include_bytes!("../../data/icons/thunderbolt-symbolic.svg"),
-                ),
-            ];
-            for (name, bytes) in bundled {
-                let target = icons_dir.join(name);
-                if fs::read(&target).ok().as_deref() != Some(*bytes) {
-                    let _ = fs::write(&target, bytes);
+        let theme = gtk4::IconTheme::for_display(&display);
+        // Only write fallback SVGs when running outside an installed/Flatpak prefix.
+        let missing_any = BUNDLED_ICONS.iter().any(|(icon, _, _)| !theme.has_icon(icon));
+        if missing_any {
+            let base_dir = glib::user_runtime_dir().join("pinout-icons");
+            let icons_dir = base_dir
+                .join("hicolor")
+                .join("scalable")
+                .join("actions");
+            if fs::create_dir_all(&icons_dir).is_ok() {
+                for (_, filename, bytes) in BUNDLED_ICONS {
+                    let target = icons_dir.join(filename);
+                    if fs::read(&target).ok().as_deref() != Some(*bytes) {
+                        let _ = fs::write(&target, bytes);
+                    }
                 }
+                theme.add_search_path(base_dir);
             }
-            let theme = gtk4::IconTheme::for_display(&display);
-            theme.add_search_path(std::env::temp_dir().join("pinout-icons"));
         }
     }
 }
 
 pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::ApplicationWindow {
     let stack = adw::ViewStack::new();
-    let refresh_hook: Rc<RefCell<Option<Rc<dyn Fn(bool)>>>> = Rc::new(RefCell::new(None));
+    let refresh_hook: RefreshHook = Rc::new(RefCell::new(None));
+    let port_store = Rc::new(RefCell::new(if demo_mode {
+        PortStore::default()
+    } else {
+        PortStore::load()
+    }));
 
     let usb_view = {
         let hook_c = Rc::clone(&refresh_hook);
+        let store_c = Rc::clone(&port_store);
         Rc::new(UsbView::new(move |storage_key, nickname| {
             if !demo_mode {
-                let mut store = PortStore::load();
-                store.set_nickname(&storage_key, nickname);
+                store_c.borrow_mut().set_nickname(&storage_key, nickname);
             }
             if let Some(cb) = hook_c.borrow().as_ref() {
                 cb(false);
@@ -114,54 +129,45 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
         ))
     };
 
-    stack
-        .add_titled_with_icon(
-            &overview.widget,
-            Some("overview"),
-            "Overview",
-            "view-grid-symbolic",
-        );
-    stack
-        .add_titled_with_icon(
-            &usb_view.widget,
-            Some("usb"),
-            "USB",
-            "usb-disk-symbolic",
-        );
-    stack
-        .add_titled_with_icon(
-            &display_view.widget,
-            Some("displays"),
-            "Displays",
-            "video-display-symbolic",
-        );
-    stack
-        .add_titled_with_icon(
-            &ports_view.widget,
-            Some("ports"),
-            "Ports",
-            "network-wired-symbolic",
-        );
-    stack
-        .add_titled_with_icon(
-            &events_view.widget,
-            Some("events"),
-            "Events",
-            "document-open-recent-symbolic",
-        );
+    stack.add_titled_with_icon(
+        &overview.widget,
+        Some("overview"),
+        "Overview",
+        "view-grid-symbolic",
+    );
+    stack.add_titled_with_icon(
+        &usb_view.widget,
+        Some("usb"),
+        "USB",
+        "usb-disk-symbolic",
+    );
+    stack.add_titled_with_icon(
+        &display_view.widget,
+        Some("displays"),
+        "Displays",
+        "video-display-symbolic",
+    );
+    stack.add_titled_with_icon(
+        &ports_view.widget,
+        Some("ports"),
+        "Ports",
+        "network-wired-symbolic",
+    );
+    stack.add_titled_with_icon(
+        &events_view.widget,
+        Some("events"),
+        "Events",
+        "document-open-recent-symbolic",
+    );
 
     let switcher = adw::ViewSwitcher::builder()
         .stack(&stack)
         .policy(adw::ViewSwitcherPolicy::Wide)
         .build();
 
-    let window_title = adw::WindowTitle::builder()
-        .title("Pinout")
-        .build();
+    let window_title = adw::WindowTitle::builder().title("Pinout").build();
 
-    let header = adw::HeaderBar::builder()
-        .title_widget(&switcher)
-        .build();
+    let header = adw::HeaderBar::builder().title_widget(&switcher).build();
 
     let back_btn = Button::builder()
         .icon_name("go-previous-symbolic")
@@ -219,9 +225,6 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
         .content(&toolbar_view)
         .build();
 
-    // Adaptive GNOME HIG Breakpoint (narrow / thin screens <= 740sp):
-    // 1. Move navigation tabs to the bottom ViewSwitcherBar, keeping top bar clean (Refresh + Title + Menu)
-    // 2. Collapse USB & Display NavigationSplitViews so sidebar fills width and clicking opens detail + Back button
     let narrow_condition = adw::BreakpointCondition::new_length(
         adw::BreakpointConditionLengthType::MaxWidth,
         740.0,
@@ -234,8 +237,6 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
     breakpoint.add_setter(&display_view.widget, "collapsed", Some(&true.to_value()));
     window.add_breakpoint(breakpoint);
 
-    // Sync the single top HeaderBar with collapsed detail pages (GNOME Settings style:
-    // Back button + selected item title take over the main HeaderBar with zero double headers!)
     let sync_header = {
         let stack_c = stack.clone();
         let usb_split = usb_view.widget.clone();
@@ -298,7 +299,6 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
         display_view.content_page.connect_title_notify(move |_| s());
     }
 
-    // Back button pops out of the active collapsed detail view back to the list
     {
         let stack_c = stack.clone();
         let usb_split = usb_view.widget.clone();
@@ -310,25 +310,25 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
         });
     }
 
-    // Initial scan (or full privacy-safe demo snapshot when launched with --demo)
-    let initial = if demo_mode {
+    // Initial scan shared via a single `Rc<SystemSnapshot>` across all views.
+    let initial = Rc::new(if demo_mode {
         demo::demo_snapshot()
     } else {
-        scan_system()
-    };
+        scan_system_with_store(&mut port_store.borrow_mut())
+    });
     overview.update(&initial);
-    usb_view.update(&initial);
-    display_view.update(&initial);
+    usb_view.update(Rc::clone(&initial));
+    display_view.update(Rc::clone(&initial));
     ports_view.update(&initial);
     if demo_mode {
         events_view.push_events(demo::demo_events());
     }
 
-    let current_snapshot: Rc<RefCell<SystemSnapshot>> = Rc::new(RefCell::new(initial));
+    let current_snapshot: Rc<RefCell<Rc<SystemSnapshot>>> = Rc::new(RefCell::new(initial));
 
-    // Helper closure to rescan & update all views
     let do_refresh = {
         let current_snapshot = Rc::clone(&current_snapshot);
+        let port_store = Rc::clone(&port_store);
         let overview = Rc::clone(&overview);
         let usb_view = Rc::clone(&usb_view);
         let display_view = Rc::clone(&display_view);
@@ -336,18 +336,15 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
         let events_view = Rc::clone(&events_view);
         let toast_overlay = toast_overlay.clone();
         Rc::new(move |from_hotplug: bool| {
-            let next = if demo_mode {
+            let next = Rc::new(if demo_mode {
                 demo::demo_snapshot()
             } else {
-                scan_system()
-            };
-            let diff = {
-                let prev = current_snapshot.borrow();
-                diff_snapshots(&prev, &next)
-            };
+                scan_system_with_store(&mut port_store.borrow_mut())
+            });
+            let diff = diff_snapshots(&current_snapshot.borrow(), &next);
             overview.update(&next);
-            usb_view.update(&next);
-            display_view.update(&next);
+            usb_view.update(Rc::clone(&next));
+            display_view.update(Rc::clone(&next));
             ports_view.update(&next);
 
             if !diff.is_empty() {
@@ -366,7 +363,6 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
     };
     *refresh_hook.borrow_mut() = Some(Rc::clone(&do_refresh) as Rc<dyn Fn(bool)>);
 
-    // Manual Refresh button
     {
         let do_refresh = Rc::clone(&do_refresh);
         let toast_overlay = toast_overlay.clone();
@@ -376,7 +372,6 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
         });
     }
 
-    // Window actions: copy-markdown, export-markdown, export-json
     {
         let snap_ref = Rc::clone(&current_snapshot);
         let toast = toast_overlay.clone();
@@ -415,7 +410,6 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
         window.add_action(&action_json);
     }
 
-    // About Pinout dialog (native AdwAboutDialog)
     {
         let win_c = window.clone();
         let action_about = gio::SimpleAction::new("about", None);
@@ -438,20 +432,37 @@ pub fn build_window(app: &adw::Application, demo_mode: bool) -> adw::Application
         window.add_action(&action_about);
     }
 
-    // Live kernel uevent hotplug monitor (disabled in --demo mode so screenshots stay stable)
-    if !demo_mode {
-        let (tx, rx) = mpsc::channel::<String>();
-        spawn_uevent_monitor(tx);
+    // Event-driven kernel uevent watch directly on the GLib main loop:
+    // zero extra OS threads, zero idle polling timers, automatic debounce.
+    if !demo_mode
+        && let Some(fd) = open_uevent_socket()
+    {
+        let raw_fd = fd.as_raw_fd();
+        let debounce_pending = Rc::new(Cell::new(false));
         let do_refresh = Rc::clone(&do_refresh);
-        glib::timeout_add_local(Duration::from_millis(250), move || {
-            let mut got_event = false;
-            while rx.try_recv().is_ok() {
-                got_event = true;
+        let source_id = glib::unix_fd_add_local(raw_fd, glib::IOCondition::IN, move |_, cond| {
+            // Keep `fd` owned by this closure so the socket stays open while watched.
+            let _keep_alive = &fd;
+            if cond.intersects(glib::IOCondition::ERR | glib::IOCondition::HUP | glib::IOCondition::NVAL)
+            {
+                return glib::ControlFlow::Break;
             }
-            if got_event {
-                do_refresh(true);
+            if drain_relevant_uevents(&fd) && !debounce_pending.get() {
+                debounce_pending.set(true);
+                let pending_c = Rc::clone(&debounce_pending);
+                let refresh_c = Rc::clone(&do_refresh);
+                glib::timeout_add_local_once(Duration::from_millis(220), move || {
+                    pending_c.set(false);
+                    refresh_c(true);
+                });
             }
             glib::ControlFlow::Continue
+        });
+        let source_id_cell = RefCell::new(Some(source_id));
+        window.connect_destroy(move |_| {
+            if let Some(id) = source_id_cell.borrow_mut().take() {
+                id.remove();
+            }
         });
     }
 
@@ -470,19 +481,19 @@ fn save_text_dialog(
         .build();
     let toast = toast_overlay.clone();
     dialog.save(Some(window), gio::Cancellable::NONE, move |res| {
-        if let Ok(file) = res {
-            if let Some(path) = file.path() {
-                match fs::write(&path, content.as_bytes()) {
-                    Ok(_) => {
-                        let name = path
-                            .file_name()
-                            .map(|n| n.to_string_lossy().to_string())
-                            .unwrap_or_else(|| "report".to_string());
-                        toast.add_toast(adw::Toast::new(&esc(&format!("Saved {name}"))));
-                    }
-                    Err(e) => {
-                        toast.add_toast(adw::Toast::new(&esc(&format!("Export failed: {e}"))));
-                    }
+        if let Ok(file) = res
+            && let Some(path) = file.path()
+        {
+            match fs::write(&path, content.as_bytes()) {
+                Ok(_) => {
+                    let name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_else(|| "report".to_string());
+                    toast.add_toast(adw::Toast::new(&esc(&format!("Saved {name}"))));
+                }
+                Err(e) => {
+                    toast.add_toast(adw::Toast::new(&esc(&format!("Export failed: {e}"))));
                 }
             }
         }

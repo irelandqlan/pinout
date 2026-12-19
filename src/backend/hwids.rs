@@ -1,188 +1,329 @@
-use std::collections::HashMap;
-use std::fs;
-use std::sync::OnceLock;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap};
+use std::fs::File;
+use std::io::{BufRead, BufReader};
+use std::sync::{Mutex, OnceLock};
 
-/// Cached lookup tables loaded lazily from `/usr/share/hwdata/{usb,pci}.ids`.
+const USB_IDS_PATHS: &[&str] = &[
+    "/usr/share/hwdata/usb.ids",
+    "/run/host/usr/share/hwdata/usb.ids",
+    "/app/share/hwdata/usb.ids",
+    "/usr/share/misc/usb.ids",
+    "/run/host/usr/share/misc/usb.ids",
+    "/usr/share/usb.ids",
+];
+
+const PCI_IDS_PATHS: &[&str] = &[
+    "/usr/share/hwdata/pci.ids",
+    "/run/host/usr/share/hwdata/pci.ids",
+    "/app/share/hwdata/pci.ids",
+    "/usr/share/misc/pci.ids",
+    "/run/host/usr/share/misc/pci.ids",
+    "/usr/share/pci.ids",
+];
+
+#[derive(Default)]
+struct IdsCache {
+    vendors: HashMap<u16, Option<String>>,
+    products: HashMap<(u16, u16), Option<String>>,
+}
+
+/// Low-memory hardware ID resolver backed by `/usr/share/hwdata/{usb,pci}.ids`.
+///
+/// Instead of eagerly loading tens of thousands of entries (~8–12 MB RSS) into memory,
+/// this resolver streams the IDs file with a small `BufReader` buffer, resolves only the
+/// requested IDs (stopping early once matched), and caches only the handful of IDs present
+/// on this system.
 pub struct HwIds {
-    usb_vendors: HashMap<String, String>,
-    usb_products: HashMap<(String, String), String>,
-    pci_vendors: HashMap<String, String>,
-    pci_devices: HashMap<(String, String), String>,
+    usb: Mutex<IdsCache>,
+    pci: Mutex<IdsCache>,
 }
 
 static HW_IDS: OnceLock<HwIds> = OnceLock::new();
 
 impl HwIds {
     pub fn global() -> &'static HwIds {
-        HW_IDS.get_or_init(HwIds::load)
+        HW_IDS.get_or_init(|| Self {
+            usb: Mutex::new(IdsCache::default()),
+            pci: Mutex::new(IdsCache::default()),
+        })
     }
 
-    fn load() -> Self {
-        let (usb_vendors, usb_products) = parse_ids_file(&[
-            "/usr/share/hwdata/usb.ids",
-            "/run/host/usr/share/hwdata/usb.ids",
-            "/app/share/hwdata/usb.ids",
-            "/usr/share/misc/usb.ids",
-            "/run/host/usr/share/misc/usb.ids",
-            "/usr/share/usb.ids",
-        ]);
-        let (pci_vendors, pci_devices) = parse_ids_file(&[
-            "/usr/share/hwdata/pci.ids",
-            "/run/host/usr/share/hwdata/pci.ids",
-            "/app/share/hwdata/pci.ids",
-            "/usr/share/misc/pci.ids",
-            "/run/host/usr/share/misc/pci.ids",
-            "/usr/share/pci.ids",
-        ]);
-        Self {
-            usb_vendors,
-            usb_products,
-            pci_vendors,
-            pci_devices,
-        }
+    pub fn usb_pair(&self, vid: &str, pid: &str) -> (Option<String>, Option<String>) {
+        let Some(v) = parse_hex_id(vid) else {
+            return (None, None);
+        };
+        let p = parse_hex_id(pid);
+        lookup_pair(&self.usb, USB_IDS_PATHS, v, p)
     }
 
-    pub fn usb_vendor(&self, vid: &str) -> Option<&str> {
-        self.usb_vendors.get(&vid.to_ascii_lowercase()).map(String::as_str)
+    pub fn pci_vendor(&self, vid: &str) -> Option<String> {
+        let v = parse_hex_id(vid)?;
+        lookup_pair(&self.pci, PCI_IDS_PATHS, v, None).0
     }
 
-    pub fn usb_product(&self, vid: &str, pid: &str) -> Option<&str> {
-        self.usb_products
-            .get(&(vid.to_ascii_lowercase(), pid.to_ascii_lowercase()))
-            .map(String::as_str)
-    }
-
-    pub fn pci_vendor(&self, vid: &str) -> Option<&str> {
-        let key = vid.trim_start_matches("0x").to_ascii_lowercase();
-        self.pci_vendors.get(&key).map(String::as_str)
-    }
-
-    pub fn pci_device(&self, vid: &str, did: &str) -> Option<&str> {
-        let v = vid.trim_start_matches("0x").to_ascii_lowercase();
-        let d = did.trim_start_matches("0x").to_ascii_lowercase();
-        self.pci_devices.get(&(v, d)).map(String::as_str)
+    /// Resolve a PCI `(vid, did)` pair via streaming lookup and cache the result.
+    pub fn pci_pair(&self, vid: &str, did: &str) -> (Option<String>, Option<String>) {
+        let Some(v) = parse_hex_id(vid) else {
+            return (None, None);
+        };
+        let d = parse_hex_id(did);
+        lookup_pair(&self.pci, PCI_IDS_PATHS, v, d)
     }
 }
 
-fn parse_ids_file(paths: &[&str]) -> (HashMap<String, String>, HashMap<(String, String), String>) {
-    let mut vendors = HashMap::new();
-    let mut products = HashMap::new();
+/// Format a vendor/device pair without duplicating the 4-arm match across scanners.
+pub fn format_vendor_device(vendor: Option<&str>, device: Option<&str>) -> Option<String> {
+    match (vendor, device) {
+        (Some(v), Some(d)) => Some(format!("{v} {d}")),
+        (None, Some(d)) => Some(d.to_string()),
+        (Some(v), None) => Some(v.to_string()),
+        (None, None) => None,
+    }
+}
 
-    let content = paths
-        .iter()
-        .find_map(|p| fs::read_to_string(p).ok())
-        .unwrap_or_default();
+fn parse_hex_id(raw: &str) -> Option<u16> {
+    let trimmed = raw.trim();
+    let cleaned = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+        .unwrap_or(trimmed);
+    if cleaned.is_empty() {
+        return None;
+    }
+    u16::from_str_radix(cleaned, 16).ok()
+}
 
-    let mut current_vendor: Option<String> = None;
+fn parse_4hex_prefix(s: &str) -> Option<u16> {
+    let bytes = s.as_bytes();
+    if bytes.len() < 4 || !bytes[..4].iter().all(u8::is_ascii_hexdigit) {
+        return None;
+    }
+    u16::from_str_radix(&s[..4], 16).ok()
+}
 
-    for line in content.lines() {
-        if line.is_empty() || line.starts_with('#') {
+fn lookup_pair(
+    cache_lock: &Mutex<IdsCache>,
+    paths: &[&str],
+    vid: u16,
+    pid: Option<u16>,
+) -> (Option<String>, Option<String>) {
+    {
+        let cache = cache_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let vendor_hit = cache.vendors.get(&vid);
+        let prod_hit = pid.and_then(|p| cache.products.get(&(vid, p)));
+        if let Some(v) = vendor_hit
+            && (pid.is_none() || prod_hit.is_some())
+        {
+            return (v.clone(), prod_hit.cloned().flatten());
+        }
+    }
+
+    let mut targets: BTreeMap<u16, Vec<u16>> = BTreeMap::new();
+    let list = targets.entry(vid).or_default();
+    if let Some(p) = pid {
+        list.push(p);
+    }
+    resolve_and_store(cache_lock, paths, targets);
+
+    let cache = cache_lock.lock().unwrap_or_else(|e| e.into_inner());
+    let v = cache.vendors.get(&vid).cloned().flatten();
+    let p = pid.and_then(|p| cache.products.get(&(vid, p)).cloned().flatten());
+    (v, p)
+}
+
+fn resolve_and_store(
+    cache_lock: &Mutex<IdsCache>,
+    paths: &[&str],
+    targets: BTreeMap<u16, Vec<u16>>,
+) {
+    let Some(file) = paths.iter().find_map(|p| File::open(p).ok()) else {
+        // Cache misses so we don't repeatedly stat missing files.
+        let mut cache = cache_lock.lock().unwrap_or_else(|e| e.into_inner());
+        for (vid, pids) in targets {
+            cache.vendors.entry(vid).or_insert(None);
+            for pid in pids {
+                cache.products.entry((vid, pid)).or_insert(None);
+            }
+        }
+        return;
+    };
+
+    let reader = BufReader::with_capacity(8 * 1024, file);
+    let (found_vendors, found_products) = scan_ids_stream(reader, &targets);
+
+    let mut cache = cache_lock.lock().unwrap_or_else(|e| e.into_inner());
+    for (vid, pids) in targets {
+        cache.vendors.insert(vid, found_vendors.get(&vid).cloned());
+        for pid in pids {
+            cache
+                .products
+                .insert((vid, pid), found_products.get(&(vid, pid)).cloned());
+        }
+    }
+}
+
+/// Stream a `usb.ids` / `pci.ids` reader using a single reusable line buffer,
+/// collecting only the requested vendors and product/device IDs.
+pub(crate) fn scan_ids_stream(
+    mut reader: impl BufRead,
+    targets: &BTreeMap<u16, Vec<u16>>,
+) -> (HashMap<u16, String>, HashMap<(u16, u16), String>) {
+    let mut found_vendors = HashMap::new();
+    let mut found_products = HashMap::new();
+
+    if targets.is_empty() {
+        return (found_vendors, found_products);
+    }
+
+    let mut line = String::with_capacity(128);
+    let mut current_vendor: Option<u16> = None;
+    let mut current_remaining_pids: usize = 0;
+    let mut vendors_left = targets.len();
+
+    loop {
+        line.clear();
+        match reader.read_line(&mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+
+        let trimmed_line = line.trim_end_matches(['\r', '\n']);
+        if trimmed_line.is_empty() || trimmed_line.starts_with('#') {
             continue;
         }
         // Stop at classes section (`C 00 ...`)
-        if line.starts_with("C ") || line.starts_with("AT ") || line.starts_with("HID ") {
+        if trimmed_line.starts_with("C ")
+            || trimmed_line.starts_with("AT ")
+            || trimmed_line.starts_with("HID ")
+        {
             break;
         }
-        if let Some(rest) = line.strip_prefix("\t\t") {
-            let _ = rest; // subsystem/interface, skip
+        // Skip subsystem / interface lines
+        if trimmed_line.starts_with("\t\t") {
             continue;
         }
-        if let Some(rest) = line.strip_prefix('\t') {
-            if let Some(vid) = &current_vendor {
-                if rest.len() >= 6 {
-                    let pid = rest[..4].to_ascii_lowercase();
-                    let name = rest[4..].trim().to_string();
-                    if pid.chars().all(|c| c.is_ascii_hexdigit()) && !name.is_empty() {
-                        products.insert((vid.clone(), pid), name);
+        if let Some(rest) = trimmed_line.strip_prefix('\t') {
+            if let Some(vid) = current_vendor
+                && current_remaining_pids > 0
+                && rest.len() >= 6
+                && let Some(pid) = parse_4hex_prefix(rest)
+                && let Some(target_pids) = targets.get(&vid)
+                && target_pids.contains(&pid)
+                && !found_products.contains_key(&(vid, pid))
+            {
+                let name = rest[4..].trim();
+                if !name.is_empty() {
+                    found_products.insert((vid, pid), name.to_string());
+                    current_remaining_pids -= 1;
+                    if current_remaining_pids == 0 && vendors_left == 0 {
+                        break;
                     }
                 }
             }
             continue;
         }
-        if line.len() >= 6 {
-            let vid = line[..4].to_ascii_lowercase();
-            let name = line[4..].trim().to_string();
-            if vid.chars().all(|c| c.is_ascii_hexdigit()) && !name.is_empty() {
-                vendors.insert(vid.clone(), name);
+
+        // Entering a new vendor section: stop early if all requested vendors & their PIDs are done.
+        if current_vendor.is_some() && vendors_left == 0 {
+            break;
+        }
+
+        current_vendor = None;
+        current_remaining_pids = 0;
+
+        if trimmed_line.len() >= 6
+            && let Some(vid) = parse_4hex_prefix(trimmed_line)
+            && let Some(target_pids) = targets.get(&vid)
+        {
+            let name = trimmed_line[4..].trim();
+            if !name.is_empty() {
+                found_vendors.insert(vid, name.to_string());
                 current_vendor = Some(vid);
-            } else {
-                current_vendor = None;
+                current_remaining_pids = target_pids.len();
+                vendors_left = vendors_left.saturating_sub(1);
+                if vendors_left == 0 && current_remaining_pids == 0 {
+                    break;
+                }
             }
         }
     }
 
-    (vendors, products)
+    (found_vendors, found_products)
 }
 
-/// Human-readable USB class/subclass description.
-pub fn usb_class_name(class: u8, subclass: u8, protocol: u8) -> String {
-    match (class, subclass, protocol) {
-        (0x00, _, _) => "Defined at Interface level".to_string(),
-        (0x01, 0x01, _) => "Audio (Control)".to_string(),
-        (0x01, 0x02, _) => "Audio (Streaming)".to_string(),
-        (0x01, 0x03, _) => "Audio (MIDI Streaming)".to_string(),
-        (0x01, _, _) => "Audio".to_string(),
-        (0x02, 0x02, _) => "Communications (ACM / Serial)".to_string(),
-        (0x02, 0x06, _) => "Communications (Ethernet ECM)".to_string(),
-        (0x02, 0x0d, _) => "Communications (Ethernet NCM)".to_string(),
-        (0x02, _, _) => "Communications / CDC".to_string(),
-        (0x03, 0x01, 0x01) => "HID (Keyboard)".to_string(),
-        (0x03, 0x01, 0x02) => "HID (Mouse)".to_string(),
-        (0x03, _, _) => "Human Interface Device (HID)".to_string(),
-        (0x05, _, _) => "Physical / Force Feedback".to_string(),
-        (0x06, _, _) => "Still Imaging / Camera (PTP/MTP)".to_string(),
-        (0x07, _, _) => "Printer".to_string(),
-        (0x08, 0x06, 0x50) => "Mass Storage (Bulk-Only)".to_string(),
-        (0x08, 0x06, 0x62) => "Mass Storage (UAS)".to_string(),
-        (0x08, _, _) => "Mass Storage".to_string(),
-        (0x09, 0x00, 0x00) => "Hub (Full Speed)".to_string(),
-        (0x09, 0x00, 0x01) => "Hub (Single TT)".to_string(),
-        (0x09, 0x00, 0x02) => "Hub (Multi TT)".to_string(),
-        (0x09, 0x00, 0x03) => "Hub (SuperSpeed)".to_string(),
-        (0x09, _, _) => "Hub".to_string(),
-        (0x0a, _, _) => "CDC Data".to_string(),
-        (0x0b, _, _) => "Smart Card".to_string(),
-        (0x0d, _, _) => "Content Security".to_string(),
-        (0x0e, 0x01, _) => "Video (Control)".to_string(),
-        (0x0e, 0x02, _) => "Video (Streaming)".to_string(),
-        (0x0e, _, _) => "Video (UVC)".to_string(),
-        (0x0f, _, _) => "Personal Healthcare".to_string(),
-        (0x10, _, _) => "Audio/Video Device".to_string(),
-        (0x11, _, _) => "Billboard Device (USB-C Alt Mode)".to_string(),
-        (0x12, _, _) => "USB Type-C Bridge".to_string(),
-        (0xdc, _, _) => "Diagnostic Device".to_string(),
-        (0xe0, 0x01, 0x01) => "Wireless (Bluetooth)".to_string(),
-        (0xe0, _, _) => "Wireless Controller".to_string(),
-        (0xef, 0x02, 0x01) => "Miscellaneous (Interface Association)".to_string(),
-        (0xef, _, _) => "Miscellaneous".to_string(),
-        (0xfe, 0x01, _) => "Application Specific (DFU Firmware Upgrade)".to_string(),
-        (0xfe, _, _) => "Application Specific".to_string(),
-        (0xff, _, _) => "Vendor Specific".to_string(),
-        _ => format!("Class 0x{class:02x}"),
-    }
+/// Human-readable USB class/subclass description without heap-allocating static names.
+pub fn usb_class_name(class: u8, subclass: u8, protocol: u8) -> Cow<'static, str> {
+    let s = match (class, subclass, protocol) {
+        (0x00, _, _) => "Defined at Interface level",
+        (0x01, 0x01, _) => "Audio (Control)",
+        (0x01, 0x02, _) => "Audio (Streaming)",
+        (0x01, 0x03, _) => "Audio (MIDI Streaming)",
+        (0x01, _, _) => "Audio",
+        (0x02, 0x02, _) => "Communications (ACM / Serial)",
+        (0x02, 0x06, _) => "Communications (Ethernet ECM)",
+        (0x02, 0x0d, _) => "Communications (Ethernet NCM)",
+        (0x02, _, _) => "Communications / CDC",
+        (0x03, 0x01, 0x01) => "HID (Keyboard)",
+        (0x03, 0x01, 0x02) => "HID (Mouse)",
+        (0x03, _, _) => "Human Interface Device (HID)",
+        (0x05, _, _) => "Physical / Force Feedback",
+        (0x06, _, _) => "Still Imaging / Camera (PTP/MTP)",
+        (0x07, _, _) => "Printer",
+        (0x08, 0x06, 0x50) => "Mass Storage (Bulk-Only)",
+        (0x08, 0x06, 0x62) => "Mass Storage (UAS)",
+        (0x08, _, _) => "Mass Storage",
+        (0x09, 0x00, 0x00) => "Hub (Full Speed)",
+        (0x09, 0x00, 0x01) => "Hub (Single TT)",
+        (0x09, 0x00, 0x02) => "Hub (Multi TT)",
+        (0x09, 0x00, 0x03) => "Hub (SuperSpeed)",
+        (0x09, _, _) => "Hub",
+        (0x0a, _, _) => "CDC Data",
+        (0x0b, _, _) => "Smart Card",
+        (0x0d, _, _) => "Content Security",
+        (0x0e, 0x01, _) => "Video (Control)",
+        (0x0e, 0x02, _) => "Video (Streaming)",
+        (0x0e, _, _) => "Video (UVC)",
+        (0x0f, _, _) => "Personal Healthcare",
+        (0x10, _, _) => "Audio/Video Device",
+        (0x11, _, _) => "Billboard Device (USB-C Alt Mode)",
+        (0x12, _, _) => "USB Type-C Bridge",
+        (0xdc, _, _) => "Diagnostic Device",
+        (0xe0, 0x01, 0x01) => "Wireless (Bluetooth)",
+        (0xe0, _, _) => "Wireless Controller",
+        (0xef, 0x02, 0x01) => "Miscellaneous (Interface Association)",
+        (0xef, _, _) => "Miscellaneous",
+        (0xfe, 0x01, _) => "Application Specific (DFU Firmware Upgrade)",
+        (0xfe, _, _) => "Application Specific",
+        (0xff, _, _) => "Vendor Specific",
+        _ => return Cow::Owned(format!("Class 0x{class:02x}")),
+    };
+    Cow::Borrowed(s)
 }
 
 /// Common USB-C Alt Mode SVID names.
-pub fn svid_name(svid: &str) -> String {
-    match svid.trim_start_matches("0x").to_ascii_lowercase().as_str() {
-        "ff01" => "DisplayPort Alt Mode".to_string(),
-        "8087" => "Thunderbolt / Intel".to_string(),
-        "ff00" => "USB-IF SID".to_string(),
-        "04b4" => "Cypress Semiconductor".to_string(),
-        "05ac" => "Apple".to_string(),
-        "17ef" => "Lenovo".to_string(),
-        "045e" => "Microsoft".to_string(),
-        "18d1" => "Google".to_string(),
-        "04e8" => "Samsung".to_string(),
-        "03f0" => "HP".to_string(),
-        "413c" => "Dell".to_string(),
-        other => format!("SVID 0x{other}"),
-    }
+pub fn svid_name(svid: &str) -> Cow<'static, str> {
+    let lower = svid.trim_start_matches("0x").to_ascii_lowercase();
+    let s = match lower.as_str() {
+        "ff01" => "DisplayPort Alt Mode",
+        "8087" => "Thunderbolt / Intel",
+        "ff00" => "USB-IF SID",
+        "04b4" => "Cypress Semiconductor",
+        "05ac" => "Apple",
+        "17ef" => "Lenovo",
+        "045e" => "Microsoft",
+        "18d1" => "Google",
+        "04e8" => "Samsung",
+        "03f0" => "HP",
+        "413c" => "Dell",
+        _ => return Cow::Owned(format!("SVID 0x{lower}")),
+    };
+    Cow::Borrowed(s)
 }
 
 /// Common 3-letter PnP monitor manufacturer IDs from EDID.
-pub fn pnp_manufacturer_name(pnp: &str) -> String {
-    match pnp {
+pub fn pnp_manufacturer_name(pnp: &str) -> Cow<'static, str> {
+    let s = match pnp {
         "ACI" | "AUS" => "ASUS",
         "ACR" => "Acer",
         "AOC" => "AOC",
@@ -210,7 +351,7 @@ pub fn pnp_manufacturer_name(pnp: &str) -> String {
         "SNY" => "Sony",
         "VSC" => "ViewSonic",
         "XMI" => "Xiaomi",
-        _ => return pnp.to_string(),
-    }
-    .to_string()
+        _ => return Cow::Owned(pnp.to_string()),
+    };
+    Cow::Borrowed(s)
 }

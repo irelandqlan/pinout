@@ -1,12 +1,43 @@
-#[cfg(test)]
-mod tests {
-    use crate::backend::display::parse_edid;
-    use crate::backend::scan_system;
-    use crate::backend::typec::decode_cable_vdo;
-    use crate::backend::usb::parse_usb_descriptors;
+use crate::backend::display::parse_edid;
+use crate::backend::hwids::scan_ids_stream;
+use crate::backend::scan_system;
+use crate::backend::typec::decode_cable_vdo;
+use crate::backend::usb::parse_usb_descriptors;
+use std::collections::BTreeMap;
+use std::io::Cursor;
 
-    #[test]
-    fn test_decode_cable_vdo_usb4_5a_epr() {
+#[test]
+fn test_scan_ids_stream_early_stop_and_lookup() {
+    let sample = "\
+# Comment line
+1d6b  Linux Foundation
+\t0002  2.0 root hub
+\t0003  3.0 root hub
+\t\t0001  ignored subsystem
+8086  Intel Corporation
+\t9a1f  Tiger Lake-LP Thunderbolt 4 USB Controller
+\t1234  Another Device
+C 00  Classes stop here
+";
+    let mut targets = BTreeMap::new();
+    targets.insert(0x1d6b, vec![0x0003]);
+    targets.insert(0x8086, vec![0x9a1f, 0xffff]);
+
+    let (vendors, products) = scan_ids_stream(Cursor::new(sample.as_bytes()), &targets);
+    assert_eq!(vendors.get(&0x1d6b).map(String::as_str), Some("Linux Foundation"));
+    assert_eq!(vendors.get(&0x8086).map(String::as_str), Some("Intel Corporation"));
+    assert_eq!(products.get(&(0x1d6b, 0x0003)).map(String::as_str), Some("3.0 root hub"));
+    assert_eq!(
+        products.get(&(0x8086, 0x9a1f)).map(String::as_str),
+        Some("Tiger Lake-LP Thunderbolt 4 USB Controller")
+    );
+    assert!(!products.contains_key(&(0x1d6b, 0x0002)));
+    assert!(!products.contains_key(&(0x8086, 0x1234)));
+    assert!(!products.contains_key(&(0x8086, 0xffff)));
+}
+
+#[test]
+fn test_decode_cable_vdo_usb4_5a_epr() {
         // Speed = 3 (USB4 Gen 3 40G), Current = 2 (5A, bits 6..5 = 0b10 -> 0x40), EPR bit 17 = 0x20000
         let vdo = 0x0002_0043u32;
         let (speed, current, epr) = decode_cable_vdo(Some(&format!("0x{vdo:08x}")), Some("passive"));
@@ -192,13 +223,12 @@ Node 0x05 [Pin Complex]
         std::fs::write(dev_dir.join("class"), "0x0c0340\n").unwrap();
         std::fs::write(dev_dir.join("vendor"), "0x8086\n").unwrap();
         std::fs::write(dev_dir.join("device"), "0x9a1f\n").unwrap();
-        std::fs::write(dev_dir.join("power_state"), "D3cold\n").unwrap();
+    std::fs::write(dev_dir.join("power_state"), "D3cold\n").unwrap();
 
-        let devices = scan_thunderbolt_devices_from(&tb_root, &pci_root);
-        assert_eq!(devices.len(), 1);
-        assert_eq!(devices[0].sys_name, "0000:00:0d.2");
-        assert_eq!(devices[0].generation, Some(4));
-        assert!(devices[0].is_domain);
-        let _ = std::fs::remove_dir_all(&base);
-    }
+    let devices = scan_thunderbolt_devices_from(&tb_root, &pci_root);
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0].sys_name, "0000:00:0d.2");
+    assert_eq!(devices[0].generation, Some(4));
+    assert!(devices[0].is_domain);
+    let _ = std::fs::remove_dir_all(&base);
 }

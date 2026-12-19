@@ -73,7 +73,7 @@ impl PortsView {
 
 fn build_network_group(ports: &[NetworkPort]) -> adw::PreferencesGroup {
     let grp = adw::PreferencesGroup::builder()
-        .title(&esc("Network Ports & Adapters"))
+        .title(esc("Network Ports & Adapters"))
         .description("Physical Ethernet (RJ45) ports and wireless adapters (excluding virtual/VPN interfaces)")
         .build();
 
@@ -96,8 +96,8 @@ fn build_network_group(ports: &[NetworkPort]) -> adw::PreferencesGroup {
         );
 
         let exp = adw::ExpanderRow::builder()
-            .title(&esc(&net.interface_name))
-            .subtitle(&esc(&subtitle))
+            .title(esc(&net.interface_name))
+            .subtitle(esc(&subtitle))
             .build();
         let net_icon = Image::from_icon_name(if net.is_wireless {
             "network-wireless-symbolic"
@@ -167,7 +167,7 @@ fn build_audio_group(jacks: &[AudioJack]) -> adw::PreferencesGroup {
         .filter(|j| j.plugged_in == Some(true) && !j.phantom)
         .count();
     let grp = adw::PreferencesGroup::builder()
-        .title(&esc(&format!(
+        .title(esc(&format!(
             "Audio Jacks ({} physical • {plugged} plugged in)",
             jacks.len()
         )))
@@ -180,8 +180,8 @@ fn build_audio_group(jacks: &[AudioJack]) -> adw::PreferencesGroup {
             j.location, j.connector, j.direction, j.codec_name
         );
         let exp = adw::ExpanderRow::builder()
-            .title(&esc(&j.label))
-            .subtitle(&esc(&subtitle))
+            .title(esc(&j.label))
+            .subtitle(esc(&subtitle))
             .build();
         let jack_icon = Image::from_icon_name(if j.connector.contains("3.5mm") {
             "stereo-jack-symbolic"
@@ -231,7 +231,7 @@ fn build_audio_group(jacks: &[AudioJack]) -> adw::PreferencesGroup {
 
 fn build_nvme_group(slots: &[NvmeSlot]) -> adw::PreferencesGroup {
     let grp = adw::PreferencesGroup::builder()
-        .title(&esc(&format!("M.2 / NVMe Slots ({})", slots.len())))
+        .title(esc(&format!("M.2 / NVMe Slots ({})", slots.len())))
         .description("Connected NVMe SSDs and negotiated PCIe generation / lane widths")
         .build();
 
@@ -273,8 +273,8 @@ fn build_nvme_group(slots: &[NvmeSlot]) -> adw::PreferencesGroup {
             n.device_node.as_deref().unwrap_or("no namespace")
         );
         let exp = adw::ExpanderRow::builder()
-            .title(&esc(&n.model))
-            .subtitle(&esc(&subtitle))
+            .title(esc(&n.model))
+            .subtitle(esc(&subtitle))
             .build();
         let nvme_icon = Image::from_icon_name("drive-harddisk-solidstate-symbolic");
         nvme_icon.add_css_class("dim-label");
@@ -347,14 +347,14 @@ fn build_nvme_group(slots: &[NvmeSlot]) -> adw::PreferencesGroup {
             ));
             exp.add_row(&path_row);
         }
-        if !n.is_cpu_direct {
-            if let Some((_, slot_label)) = &slot_info {
-                let w_str = n
-                    .slot_max_link_width
-                    .map(|w| format!(" ×{w}"))
-                    .unwrap_or_default();
-                exp.add_row(&kv_row("Immediate Slot Max", &format!("{slot_label}{w_str}")));
-            }
+        if !n.is_cpu_direct
+            && let Some((_, slot_label)) = &slot_info
+        {
+            let w_str = n
+                .slot_max_link_width
+                .map(|w| format!(" ×{w}"))
+                .unwrap_or_default();
+            exp.add_row(&kv_row("Immediate Slot Max", &format!("{slot_label}{w_str}")));
         }
         if !n.pcie_chain.is_empty() {
             exp.add_row(&kv_row_mono("PCIe Route (to CPU)", &n.pcie_chain.join(" → ")));
@@ -388,7 +388,7 @@ fn build_sata_group(ports: &[SataPort]) -> adw::PreferencesGroup {
     let connected = ports.iter().filter(|p| p.connected).count();
     let empty = ports.len().saturating_sub(connected);
     let grp = adw::PreferencesGroup::builder()
-        .title(&esc(&format!(
+        .title(esc(&format!(
             "SATA Ports ({connected} connected • {empty} empty)"
         )))
         .description("Internal AHCI / SATA storage ports and negotiated link speeds")
@@ -408,8 +408,8 @@ fn build_sata_group(ports: &[SataPort]) -> adw::PreferencesGroup {
                 p.device_node.as_deref().unwrap_or("device")
             );
             let exp = adw::ExpanderRow::builder()
-                .title(&esc(model))
-                .subtitle(&esc(&subtitle))
+                .title(esc(model))
+                .subtitle(esc(&subtitle))
                 .build();
             let sata_icon = Image::from_icon_name("drive-harddisk-symbolic");
             sata_icon.add_css_class("dim-label");
@@ -433,7 +433,7 @@ fn build_sata_group(ports: &[SataPort]) -> adw::PreferencesGroup {
             grp.add(&exp);
         } else {
             let row = adw::ActionRow::builder()
-                .title(&esc(&format!("SATA Port {} ({})", p.port_no, p.id)))
+                .title(esc(&format!("SATA Port {} ({})", p.port_no, p.id)))
                 .subtitle("No drive attached")
                 .build();
             let sata_icon = Image::from_icon_name("drive-harddisk-symbolic");

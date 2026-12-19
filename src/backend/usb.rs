@@ -1,4 +1,4 @@
-use crate::backend::hwids::{usb_class_name, HwIds};
+use crate::backend::hwids::{HwIds, format_vendor_device, usb_class_name};
 use crate::backend::model::{
     PhysicalLocation, PhysicalUsbPort, SpeedTier, UsbController, UsbDevice, UsbEndpoint,
     UsbInterface, UsbPort,
@@ -10,6 +10,7 @@ use crate::backend::sysfs::{
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 const USB_DEVICES_ROOT: &str = "/sys/bus/usb/devices";
 
@@ -247,13 +248,10 @@ fn read_controller_info(pci_dir: &Path) -> (String, ControllerMeta) {
     let device_hex = read_attr(pci_dir, "device");
     let driver = read_symlink_basename(&pci_dir.join("driver"));
 
-    let vendor_name = vendor_hex
-        .as_deref()
-        .and_then(|v| ids.pci_vendor(v))
-        .map(String::from);
-    let device_name = match (vendor_hex.as_deref(), device_hex.as_deref()) {
-        (Some(v), Some(d)) => ids.pci_device(v, d).map(String::from),
-        _ => None,
+    let (vendor_name, device_name) = match (vendor_hex.as_deref(), device_hex.as_deref()) {
+        (Some(v), Some(d)) => ids.pci_pair(v, d),
+        (Some(v), None) => (ids.pci_vendor(v), None),
+        _ => (None, None),
     };
 
     let controller_type = match driver.as_deref() {
@@ -266,12 +264,9 @@ fn read_controller_info(pci_dir: &Path) -> (String, ControllerMeta) {
         None => "USB Controller".to_string(),
     };
 
-    let name = match (&vendor_name, &device_name) {
-        (Some(v), Some(d)) => format!("{v} {d}"),
-        (None, Some(d)) => d.clone(),
-        (Some(v), None) => format!("{v} {controller_type}"),
-        (None, None) => format!("{controller_type} ({pci_address})"),
-    };
+    let name = format_vendor_device(vendor_name.as_deref(), device_name.as_deref())
+        .or_else(|| vendor_name.as_deref().map(|v| format!("{v} {controller_type}")))
+        .unwrap_or_else(|| format!("{controller_type} ({pci_address})"));
 
     (
         pci_address.clone(),
@@ -294,8 +289,7 @@ fn read_usb_device(dev_dir: &Path, sys_name: &str, is_root_hub: bool) -> Option<
     let ids = HwIds::global();
     let vendor_id = read_attr(dev_dir, "idVendor").unwrap_or_else(|| "0000".to_string());
     let product_id = read_attr(dev_dir, "idProduct").unwrap_or_else(|| "0000".to_string());
-    let vendor_name = ids.usb_vendor(&vendor_id).map(String::from);
-    let product_name = ids.usb_product(&vendor_id, &product_id).map(String::from);
+    let (vendor_name, product_name) = ids.usb_pair(&vendor_id, &product_id);
 
     let manufacturer = read_attr(dev_dir, "manufacturer");
     let product = read_attr(dev_dir, "product");
@@ -310,7 +304,7 @@ fn read_usb_device(dev_dir: &Path, sys_name: &str, is_root_hub: bool) -> Option<
     let device_class = read_hex_u8(dev_dir, "bDeviceClass").unwrap_or(0);
     let device_subclass = read_hex_u8(dev_dir, "bDeviceSubClass").unwrap_or(0);
     let device_protocol = read_hex_u8(dev_dir, "bDeviceProtocol").unwrap_or(0);
-    let class_name = usb_class_name(device_class, device_subclass, device_protocol);
+    let class_name = usb_class_name(device_class, device_subclass, device_protocol).into_owned();
     let is_hub = is_root_hub || device_class == 0x09;
 
     let speed_mbps = read_attr(dev_dir, "speed").and_then(|s| {
@@ -462,8 +456,8 @@ fn read_interfaces(dev_dir: &Path, dev_sys_name: &str) -> Vec<UsbInterface> {
         return interfaces;
     };
 
-    let prefix = if dev_sys_name.starts_with("usb") {
-        format!("{}-0:", &dev_sys_name[3..])
+    let prefix = if let Some(bus) = dev_sys_name.strip_prefix("usb") {
+        format!("{bus}-0:")
     } else {
         format!("{dev_sys_name}:")
     };
@@ -483,7 +477,7 @@ fn read_interfaces(dev_dir: &Path, dev_sys_name: &str) -> Vec<UsbInterface> {
         let interface_class = read_hex_u8(&path, "bInterfaceClass").unwrap_or(0);
         let interface_subclass = read_hex_u8(&path, "bInterfaceSubClass").unwrap_or(0);
         let interface_protocol = read_hex_u8(&path, "bInterfaceProtocol").unwrap_or(0);
-        let class_name = usb_class_name(interface_class, interface_subclass, interface_protocol);
+        let class_name = usb_class_name(interface_class, interface_subclass, interface_protocol).into_owned();
         let description = read_attr(&path, "interface");
         let driver = read_symlink_basename(&path.join("driver"));
         let endpoints = read_endpoints(&path);
@@ -632,7 +626,7 @@ fn read_hub_ports(hub_dir: &Path, hub_sys_name: &str, hub_speed_mbps: Option<u32
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_default();
-            read_usb_device(&target, &child_name, false).map(Box::new)
+            read_usb_device(&target, &child_name, false).map(Arc::new)
         } else {
             None
         };

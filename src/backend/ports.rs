@@ -1,4 +1,4 @@
-use crate::backend::hwids::HwIds;
+use crate::backend::hwids::{HwIds, format_vendor_device};
 use crate::backend::model::{AudioJack, NetworkPort, NvmeSlot, SataPort};
 use crate::backend::sysfs::{read_attr, read_symlink_basename, read_trimmed, read_u32, read_u64};
 use std::collections::HashMap;
@@ -72,12 +72,10 @@ pub fn scan_network_ports_from(net_root: &Path) -> Vec<NetworkPort> {
         let vendor_hex = read_attr(&dev_real, "vendor");
         let device_hex = read_attr(&dev_real, "device");
         let hardware_name = match (vendor_hex.as_deref(), device_hex.as_deref()) {
-            (Some(v), Some(d)) => match (ids.pci_vendor(v), ids.pci_device(v, d)) {
-                (Some(vn), Some(dn)) => Some(format!("{vn} {dn}")),
-                (None, Some(dn)) => Some(dn.to_string()),
-                (Some(vn), None) => Some(vn.to_string()),
-                _ => None,
-            },
+            (Some(v), Some(d)) => {
+                let (vn, dn) = ids.pci_pair(v, d);
+                format_vendor_device(vn.as_deref(), dn.as_deref())
+            }
             _ => None,
         };
 
@@ -327,11 +325,11 @@ pub fn parse_amixer_jack_contents(text: &str) -> HashMap<String, bool> {
                     }
                 }
             }
-        } else if let Some(val_part) = trimmed.strip_prefix(": values=") {
-            if let Some(name) = current_name.take() {
-                let on = val_part.trim().starts_with("on");
-                map.insert(name, on);
-            }
+        } else if let Some(val_part) = trimmed.strip_prefix(": values=")
+            && let Some(name) = current_name.take()
+        {
+            let on = val_part.trim().starts_with("on");
+            map.insert(name, on);
         }
     }
     map
@@ -525,21 +523,20 @@ pub fn scan_sata_ports_from(port_root: &Path, link_root: &Path) -> Vec<SataPort>
         let link_dir = link_root.join(format!("link{port_no}"));
         let link_speed = read_attr(&link_dir, "sata_spd").filter(|s| s != "<unknown>");
 
-        let (device_node, model, firmware_rev, capacity_bytes, queue_depth) =
-            find_ata_device(&path.join("device"));
+        let dev = find_ata_device(&path.join("device"));
 
-        let connected = model.is_some() || link_speed.is_some();
+        let connected = dev.model.is_some() || link_speed.is_some();
 
         ports.push(SataPort {
             id,
             port_no,
             connected,
             link_speed,
-            device_node,
-            model,
-            firmware_rev,
-            capacity_bytes,
-            queue_depth,
+            device_node: dev.device_node,
+            model: dev.model,
+            firmware_rev: dev.firmware_rev,
+            capacity_bytes: dev.capacity_bytes,
+            queue_depth: dev.queue_depth,
             sysfs_path: path.to_string_lossy().to_string(),
         });
     }
@@ -548,17 +545,18 @@ pub fn scan_sata_ports_from(port_root: &Path, link_root: &Path) -> Vec<SataPort>
     ports
 }
 
-fn find_ata_device(
-    ata_dev_dir: &Path,
-) -> (
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<u64>,
-    Option<u32>,
-) {
+#[derive(Default)]
+struct AtaDeviceInfo {
+    device_node: Option<String>,
+    model: Option<String>,
+    firmware_rev: Option<String>,
+    capacity_bytes: Option<u64>,
+    queue_depth: Option<u32>,
+}
+
+fn find_ata_device(ata_dev_dir: &Path) -> AtaDeviceInfo {
     let Ok(entries) = fs::read_dir(ata_dev_dir) else {
-        return (None, None, None, None, None);
+        return AtaDeviceInfo::default();
     };
     for e in entries.flatten() {
         let name = e.file_name().to_string_lossy().to_string();
@@ -588,18 +586,24 @@ fn find_ata_device(
                 let mut dev_node = None;
                 let mut capacity_bytes = None;
                 let block_dir = lpath.join("block");
-                if let Ok(blocks) = fs::read_dir(&block_dir) {
-                    if let Some(b) = blocks.flatten().next() {
-                        let bname = b.file_name().to_string_lossy().to_string();
-                        dev_node = Some(format!("/dev/{bname}"));
-                        capacity_bytes = read_u64(&b.path(), "size").map(|s| s * 512);
-                    }
+                if let Ok(blocks) = fs::read_dir(&block_dir)
+                    && let Some(b) = blocks.flatten().next()
+                {
+                    let bname = b.file_name().to_string_lossy().to_string();
+                    dev_node = Some(format!("/dev/{bname}"));
+                    capacity_bytes = read_u64(&b.path(), "size").map(|s| s * 512);
                 }
-                return (dev_node, model, rev, capacity_bytes, qd);
+                return AtaDeviceInfo {
+                    device_node: dev_node,
+                    model,
+                    firmware_rev: rev,
+                    capacity_bytes,
+                    queue_depth: qd,
+                };
             }
         }
     }
-    (None, None, None, None, None)
+    AtaDeviceInfo::default()
 }
 
 // ============================================================================
@@ -661,10 +665,7 @@ pub fn scan_nvme_slots_from(nvme_root: &Path) -> Vec<NvmeSlot> {
         ) = if let Some(dev_dir) = dev_real {
             let pci_addr = dev_dir.file_name().map(|n| n.to_string_lossy().to_string());
             let v_hex = read_attr(&dev_dir, "vendor");
-            let v_name = v_hex
-                .as_deref()
-                .and_then(|v| ids.pci_vendor(v))
-                .map(String::from);
+            let v_name = v_hex.as_deref().and_then(|v| ids.pci_vendor(v));
             let cur_spd = read_attr(&dev_dir, "current_link_speed");
             let max_spd = read_attr(&dev_dir, "max_link_speed");
             let cur_w = read_u32(&dev_dir, "current_link_width");

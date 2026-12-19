@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PortAnnotation {
@@ -20,10 +20,10 @@ pub struct PortStore {
 
 impl PortStore {
     pub fn default_path() -> PathBuf {
-        if let Ok(xdg) = env::var("XDG_DATA_HOME") {
-            if !xdg.trim().is_empty() {
-                return PathBuf::from(xdg).join("pinout").join("ports.json");
-            }
+        if let Ok(xdg) = env::var("XDG_DATA_HOME")
+            && !xdg.trim().is_empty()
+        {
+            return PathBuf::from(xdg).join("pinout").join("ports.json");
         }
         if let Ok(home) = env::var("HOME") {
             return PathBuf::from(home)
@@ -39,7 +39,7 @@ impl PortStore {
         Self::load_from(&Self::default_path())
     }
 
-    pub fn load_from(path: &PathBuf) -> Self {
+    pub fn load_from(path: &Path) -> Self {
         let Ok(raw) = fs::read_to_string(path) else {
             return Self::default();
         };
@@ -50,7 +50,7 @@ impl PortStore {
         self.save_to(&Self::default_path());
     }
 
-    pub fn save_to(&self, path: &PathBuf) {
+    pub fn save_to(&self, path: &Path) {
         if let Some(parent) = path.parent() {
             let _ = fs::create_dir_all(parent);
         }
@@ -82,15 +82,14 @@ impl PortStore {
                 let key = phys.storage_key.clone();
 
                 // Check if the currently attached device negotiated a speed higher than recorded
-                if let Some(dev) = &phys.device {
-                    if let Some(spd) = dev.speed_mbps {
-                        if spd > 0 {
-                            let entry = self.ports.entry(key.clone()).or_default();
-                            if spd > entry.verified_max_speed_mbps.unwrap_or(0) {
-                                entry.verified_max_speed_mbps = Some(spd);
-                                dirty = true;
-                            }
-                        }
+                if let Some(dev) = &phys.device
+                    && let Some(spd) = dev.speed_mbps
+                    && spd > 0
+                {
+                    let entry = self.ports.entry(key.clone()).or_default();
+                    if spd > entry.verified_max_speed_mbps.unwrap_or(0) {
+                        entry.verified_max_speed_mbps = Some(spd);
+                        dirty = true;
                     }
                 }
 

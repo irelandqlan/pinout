@@ -20,6 +20,13 @@ use model::SystemSnapshot;
 /// Capture a fresh, complete snapshot of all USB, USB-C, Thunderbolt, Display, Network,
 /// Audio jack, SATA, and NVMe ports, hydrated with persisted custom port nicknames and verified speeds.
 pub fn scan_system() -> SystemSnapshot {
+    let mut port_store = store::PortStore::load();
+    scan_system_with_store(&mut port_store)
+}
+
+/// Same as [`scan_system`], reusing an already-loaded [`store::PortStore`] to avoid
+/// re-reading and parsing `ports.json` on every rescan.
+pub fn scan_system_with_store(port_store: &mut store::PortStore) -> SystemSnapshot {
     let mut snapshot = SystemSnapshot {
         captured_at: Local::now(),
         usb_controllers: usb::scan_usb_controllers(),
@@ -32,7 +39,6 @@ pub fn scan_system() -> SystemSnapshot {
         nvme_slots: ports::scan_nvme_slots(),
         diagnostics: Vec::new(),
     };
-    let mut port_store = store::PortStore::load();
     port_store.apply_and_record(&mut snapshot);
     snapshot.diagnostics = diagnostics::analyze_snapshot(&snapshot);
     snapshot

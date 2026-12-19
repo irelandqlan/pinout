@@ -1,6 +1,7 @@
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// Complete point-in-time snapshot of all ports and connected devices on the system.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -19,8 +20,10 @@ pub struct SystemSnapshot {
 
 impl SystemSnapshot {
     pub fn summary(&self) -> PortSummary {
-        let mut s = PortSummary::default();
-        s.usb_controllers = self.usb_controllers.len();
+        let mut s = PortSummary {
+            usb_controllers: self.usb_controllers.len(),
+            ..Default::default()
+        };
         for ctrl in &self.usb_controllers {
             for phys in &ctrl.physical_ports {
                 if phys.device.is_some() {
@@ -145,7 +148,7 @@ pub struct PhysicalUsbPort {
     pub physical_location: Option<PhysicalLocation>,
     pub location_raw: Option<String>,
     pub sysfs_path: String,
-    pub device: Option<Box<UsbDevice>>,
+    pub device: Option<Arc<UsbDevice>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -161,7 +164,7 @@ pub struct UsbPort {
     pub peer_port: Option<String>, // e.g. "usb4-port5"
     pub physical_location: Option<PhysicalLocation>,
     pub location_raw: Option<String>,
-    pub device: Option<Box<UsbDevice>>,
+    pub device: Option<Arc<UsbDevice>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -176,20 +179,25 @@ pub struct PhysicalLocation {
 impl PhysicalLocation {
     pub fn describe(&self) -> String {
         let mut parts = Vec::new();
-        if let Some(p) = &self.panel {
-            if !p.is_empty() && p != "unknown" {
-                parts.push(format!("{p} panel"));
-            }
+        if let Some(p) = &self.panel
+            && !p.is_empty()
+            && p != "unknown"
+        {
+            parts.push(format!("{p} panel"));
         }
-        if let Some(v) = &self.vertical_position {
-            if !v.is_empty() && v != "unknown" && v != "center" {
-                parts.push(v.clone());
-            }
+        if let Some(v) = &self.vertical_position
+            && !v.is_empty()
+            && v != "unknown"
+            && v != "center"
+        {
+            parts.push(v.clone());
         }
-        if let Some(h) = &self.horizontal_position {
-            if !h.is_empty() && h != "unknown" && h != "center" {
-                parts.push(h.clone());
-            }
+        if let Some(h) = &self.horizontal_position
+            && !h.is_empty()
+            && h != "unknown"
+            && h != "center"
+        {
+            parts.push(h.clone());
         }
         if self.dock.as_deref() == Some("yes") {
             parts.push("dock".to_string());
@@ -283,10 +291,10 @@ impl UsbDevice {
                 return trimmed.to_string();
             }
         }
-        if let Some(p) = &self.product_name {
-            if !p.is_empty() {
-                return p.clone();
-            }
+        if let Some(p) = &self.product_name
+            && !p.is_empty()
+        {
+            return p.clone();
         }
         if let Some(v) = &self.vendor_name {
             return format!("{v} ({}:{})", self.vendor_id, self.product_id);
@@ -301,10 +309,10 @@ impl UsbDevice {
                 return trimmed.to_string();
             }
         }
-        if let Some(v) = &self.vendor_name {
-            if !v.is_empty() {
-                return v.clone();
-            }
+        if let Some(v) = &self.vendor_name
+            && !v.is_empty()
+        {
+            return v.clone();
         }
         format!("Vendor 0x{}", self.vendor_id)
     }
