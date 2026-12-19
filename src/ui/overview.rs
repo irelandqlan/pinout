@@ -1,4 +1,4 @@
-use crate::backend::model::{PhysicalUsbPort, SystemSnapshot, UsbDevice};
+use crate::backend::model::{PhysicalUsbPort, SystemSnapshot, UsbDevice, plural};
 use crate::ui::helpers::{clear_box, esc, pill_label, severity_badge, speed_badge, stat_card};
 use gtk4::prelude::*;
 use gtk4::{
@@ -100,9 +100,9 @@ impl OverviewView {
             ),
         );
 
-        let (tc_title, tc_value, tc_sub) = if summary.typec_ports > 0 {
+        let (third_title, third_value, third_sub) = if summary.typec_ports > 0 {
             let mut sub = format!(
-                "{} active • {} open",
+                "{} active • {} open (kernel-reported)",
                 summary.typec_connected,
                 summary.typec_ports.saturating_sub(summary.typec_connected)
             );
@@ -111,29 +111,42 @@ impl OverviewView {
             }
             (
                 if summary.thunderbolt_devices > 0 {
-                    "USB-C & THUNDERBOLT"
+                    "TYPE-C PD & TB"
                 } else {
-                    "USB-C PORTS"
+                    "TYPE-C PD PORTS"
                 },
                 format!("{} / {}", summary.typec_connected, summary.typec_ports),
                 sub,
             )
         } else if summary.thunderbolt_devices > 0 {
             let n = summary.thunderbolt_devices;
-            let noun = if n == 1 { "controller or device" } else { "controllers or devices" };
+            let noun = plural(n, "controller or device", "controllers or devices");
             (
                 "THUNDERBOLT / USB4",
                 n.to_string(),
                 format!("{n} {noun} detected"),
             )
-        } else {
+        } else if summary.network_total > 0 {
             (
-                "USB-C & THUNDERBOLT",
-                "None".to_string(),
-                "No Type-C or TB4 exposed".to_string(),
+                "NETWORK & STORAGE",
+                format!("{} / {}", summary.network_connected, summary.network_total),
+                format!(
+                    "{} SATA • {} NVMe",
+                    summary.sata_connected, summary.nvme_count
+                ),
+            )
+        } else {
+            let drives = summary.sata_connected + summary.nvme_count;
+            (
+                "STORAGE DRIVES",
+                drives.to_string(),
+                format!(
+                    "{} SATA • {} NVMe",
+                    summary.sata_connected, summary.nvme_count
+                ),
             )
         };
-        add_stat_card(&cards_flow, stat_card(tc_title, &tc_value, &tc_sub));
+        add_stat_card(&cards_flow, stat_card(third_title, &third_value, &third_sub));
 
         let diag_total = summary.critical_count + summary.warning_count + summary.info_count;
         let diag_value = match diag_total {
@@ -359,21 +372,21 @@ impl OverviewView {
             let mut parts = Vec::new();
             if summary.typec_ports > 0 {
                 parts.push(format!(
-                    "{} / {} USB-C active",
+                    "{} / {} reported Type-C PD active",
                     summary.typec_connected, summary.typec_ports
                 ));
             }
             if summary.thunderbolt_devices > 0 {
                 let n = summary.thunderbolt_devices;
-                let noun = if n == 1 {
-                    "Thunderbolt / USB4 controller or device"
-                } else {
-                    "Thunderbolt / USB4 controllers or devices"
-                };
+                let noun = plural(
+                    n,
+                    "Thunderbolt / USB4 controller or device",
+                    "Thunderbolt / USB4 controllers or devices",
+                );
                 parts.push(format!("{n} {noun}"));
             }
             let tc_row = adw::ActionRow::builder()
-                .title(esc("USB-C & Thunderbolt"))
+                .title(esc("USB-C PD & Thunderbolt"))
                 .subtitle(esc(&parts.join(" • ")))
                 .activatable(true)
                 .build();

@@ -3,6 +3,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+/// Return `singular` when `count == 1`, otherwise `plural_form`.
+pub fn plural<'a>(count: usize, singular: &'a str, plural_form: &'a str) -> &'a str {
+    if count == 1 { singular } else { plural_form }
+}
+
 /// Complete point-in-time snapshot of all ports and connected devices on the system.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SystemSnapshot {

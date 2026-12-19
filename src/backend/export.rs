@@ -1,4 +1,4 @@
-use crate::backend::model::{DiagnosticSeverity, SystemSnapshot, UsbDevice};
+use crate::backend::model::{DiagnosticSeverity, SystemSnapshot, UsbDevice, plural};
 use crate::backend::ports::{format_bytes, pcie_speed_to_gen};
 
 pub fn snapshot_to_json(snapshot: &SystemSnapshot) -> Result<String, serde_json::Error> {
@@ -17,36 +17,49 @@ pub fn snapshot_to_markdown(snapshot: &SystemSnapshot) -> String {
 
     md.push_str("## Summary\n\n");
     md.push_str(&format!(
-        "- **USB**: {} controller(s), {} connected device(s), {} occupied / {} empty port(s), {} mA total requested power\n",
+        "- **USB**: {} {}, {} connected {}, {} occupied / {} empty {}, {} mA total requested power\n",
         summary.usb_controllers,
+        plural(summary.usb_controllers, "controller", "controllers"),
         summary.usb_devices_connected,
+        plural(summary.usb_devices_connected, "device", "devices"),
         summary.usb_ports_occupied,
         summary.usb_ports_empty,
+        plural(summary.usb_ports_empty, "port", "ports"),
         summary.total_usb_power_ma
     ));
     md.push_str(&format!(
-        "- **USB-C / PD**: {} port(s) ({} connected)\n",
-        summary.typec_ports, summary.typec_connected
+        "- **USB-C / PD**: {} {} ({} connected)\n",
+        summary.typec_ports,
+        plural(summary.typec_ports, "reported port", "reported ports"),
+        summary.typec_connected
     ));
     md.push_str(&format!(
-        "- **Thunderbolt / USB4**: {} device(s)\n",
-        summary.thunderbolt_devices
+        "- **Thunderbolt / USB4**: {} {}\n",
+        summary.thunderbolt_devices,
+        plural(summary.thunderbolt_devices, "controller/device", "controllers/devices")
     ));
     md.push_str(&format!(
         "- **Displays**: {} connected / {} empty ({} total outputs)\n",
         summary.display_connected, summary.display_empty, summary.display_total
     ));
     md.push_str(&format!(
-        "- **Network**: {} connected / {} hardware adapter(s)\n",
-        summary.network_connected, summary.network_total
+        "- **Network**: {} connected / {} hardware {}\n",
+        summary.network_connected,
+        summary.network_total,
+        plural(summary.network_total, "adapter", "adapters")
     ));
     md.push_str(&format!(
-        "- **Audio Jacks**: {} physical jack(s) ({} plugged in)\n",
-        summary.audio_jacks_total, summary.audio_jacks_plugged
+        "- **Audio Jacks**: {} physical {} ({} plugged in)\n",
+        summary.audio_jacks_total,
+        plural(summary.audio_jacks_total, "jack", "jacks"),
+        summary.audio_jacks_plugged
     ));
     md.push_str(&format!(
-        "- **Storage Ports**: {} / {} SATA connected • {} NVMe slot(s)\n",
-        summary.sata_connected, summary.sata_total, summary.nvme_count
+        "- **Storage Ports**: {} / {} SATA connected • {} NVMe {}\n",
+        summary.sata_connected,
+        summary.sata_total,
+        summary.nvme_count,
+        plural(summary.nvme_count, "slot", "slots")
     ));
     md.push_str(&format!(
         "- **Diagnostics**: {} critical, {} warning, {} info\n\n",

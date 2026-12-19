@@ -1,4 +1,4 @@
-use crate::backend::model::{DisplayPort, SystemSnapshot};
+use crate::backend::model::{DisplayPort, SystemSnapshot, plural};
 use crate::ui::helpers::{
     badge_wrap_box, clear_box, clear_listbox, esc, kv_row, kv_row_mono, pill_label,
 };
@@ -309,8 +309,11 @@ fn render_display_detail(detail_box: &GtkBox, port: &DisplayPort) {
         let edid_grp = adw::PreferencesGroup::builder()
             .title(esc("Monitor Identity & EDID"))
             .description(esc(&format!(
-                "EDID v{} ({} bytes, {} extension block(s))",
-                edid.edid_version, edid.raw_size, edid.extension_blocks
+                "EDID v{} ({} bytes, {} extension {})",
+                edid.edid_version,
+                edid.raw_size,
+                edid.extension_blocks,
+                plural(edid.extension_blocks as usize, "block", "blocks")
             )))
             .build();
         edid_grp.add(&kv_row(
@@ -391,7 +394,11 @@ fn render_display_detail(detail_box: &GtkBox, port: &DisplayPort) {
             .title("Reported Display Modes")
             .build();
         let exp = adw::ExpanderRow::builder()
-            .title(esc(&format!("{} supported resolution(s)", port.modes.len())))
+            .title(esc(&format!(
+                "{} supported {}",
+                port.modes.len(),
+                plural(port.modes.len(), "resolution", "resolutions")
+            )))
             .subtitle(esc(&format!("Top mode: {}", port.modes[0])))
             .build();
         for m in &port.modes {

@@ -1,7 +1,7 @@
 use crate::backend::hwids::{HwIds, format_vendor_device, usb_class_name};
 use crate::backend::model::{
     PhysicalLocation, PhysicalUsbPort, SpeedTier, UsbController, UsbDevice, UsbEndpoint,
-    UsbInterface, UsbPort,
+    UsbInterface, UsbPort, plural,
 };
 use crate::backend::sysfs::{
     collect_raw_sysfs, read_attr, read_hex_u16, read_hex_u8, read_symlink_basename, read_u32,
@@ -697,7 +697,8 @@ pub fn parse_usb_descriptors(data: &[u8]) -> ParsedDescriptors {
                 let bm_attr = chunk[7];
                 let max_pwr_raw = chunk[8];
                 out.summary.push(format!(
-                    "Configuration #{cfg_val}: {num_ifaces} interface(s), total {total_len}B, attr 0x{bm_attr:02x}, raw power field {max_pwr_raw}"
+                    "Configuration #{cfg_val}: {num_ifaces} {}, total {total_len}B, attr 0x{bm_attr:02x}, raw power field {max_pwr_raw}",
+                    plural(num_ifaces as usize, "interface", "interfaces")
                 ));
             }
             0x04 if len >= 9 => {
@@ -708,8 +709,9 @@ pub fn parse_usb_descriptors(data: &[u8]) -> ParsedDescriptors {
                 let sub = chunk[6];
                 let proto = chunk[7];
                 out.summary.push(format!(
-                    "Interface #{iface_num} (alt {alt}): {} (0x{cls:02x}/0x{sub:02x}/0x{proto:02x}), {num_ep} endpoint(s)",
-                    usb_class_name(cls, sub, proto)
+                    "Interface #{iface_num} (alt {alt}): {} (0x{cls:02x}/0x{sub:02x}/0x{proto:02x}), {num_ep} {}",
+                    usb_class_name(cls, sub, proto),
+                    plural(num_ep as usize, "endpoint", "endpoints")
                 ));
             }
             0x05 if len >= 7 => {
@@ -736,7 +738,8 @@ pub fn parse_usb_descriptors(data: &[u8]) -> ParsedDescriptors {
             0x0f if len >= 5 => {
                 let num_caps = chunk[4];
                 out.summary.push(format!(
-                    "BOS (Binary Object Store): {num_caps} device capability descriptor(s)"
+                    "BOS (Binary Object Store): {num_caps} device capability {}",
+                    plural(num_caps as usize, "descriptor", "descriptors")
                 ));
             }
             0x10 if len >= 3 => {

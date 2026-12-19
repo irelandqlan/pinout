@@ -1,6 +1,6 @@
 use crate::backend::model::{
     Diagnostic, DiagnosticSeverity, NetworkPort, NvmeSlot, SataPort, SystemSnapshot,
-    ThunderboltDevice, TypeCPort, UsbDevice,
+    ThunderboltDevice, TypeCPort, UsbDevice, plural,
 };
 use crate::backend::ports::pcie_speed_to_gen;
 
@@ -124,7 +124,10 @@ fn analyze_usb_tree(dev: &UsbDevice, parent_hub_speed: Option<u32>, out: &mut Ve
                 severity: DiagnosticSeverity::Info,
                 category: "Driver".to_string(),
                 target_id: dev.sys_name.clone(),
-                title: format!("{name} has unbound interface(s)"),
+                title: format!(
+                    "{name} has unbound {}",
+                    plural(unbound.len(), "interface", "interfaces")
+                ),
                 detail: format!(
                     "No kernel driver is bound to: {}.",
                     unbound.join(", ")

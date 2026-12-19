@@ -1,4 +1,4 @@
-use crate::backend::model::{EventKind, HotplugEvent};
+use crate::backend::model::{EventKind, HotplugEvent, plural};
 use crate::ui::helpers::{clear_box, esc, pill_label};
 use gtk4::prelude::*;
 use gtk4::{Box as GtkBox, Button, Orientation, PolicyType, ScrolledWindow};
@@ -94,7 +94,11 @@ impl EventsView {
         }
 
         let grp = adw::PreferencesGroup::builder()
-            .title(format!("Hotplug Timeline ({} event(s))", list.len()))
+            .title(format!(
+                "Hotplug Timeline ({} {})",
+                list.len(),
+                plural(list.len(), "event", "events")
+            ))
             .header_suffix(&clear_btn)
             .build();
 

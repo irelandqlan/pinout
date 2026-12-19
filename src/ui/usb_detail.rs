@@ -1,6 +1,6 @@
 use crate::backend::model::{
     Diagnostic, PhysicalUsbPort, SpeedTier, SystemSnapshot, ThunderboltDevice, TypeCPort,
-    UsbController, UsbDevice, UsbPort,
+    UsbController, UsbDevice, UsbPort, plural,
 };
 use crate::ui::helpers::{
     badge_wrap_box, clear_box, esc, format_duration_ms, info_button, kv_row, kv_row_mono,
@@ -243,14 +243,16 @@ fn render_typec_detail(detail_box: &GtkBox, port: &TypeCPort) {
         let p_grp = adw::PreferencesGroup::builder()
             .title("Connected Partner")
             .description(esc(&format!(
-                "USB PD: {} • {} Source PDO(s) • {} Alt Mode(s)",
+                "USB PD: {} • {} Source {} • {} Alt {}",
                 if partner.supports_usb_power_delivery {
                     "Yes"
                 } else {
                     "No"
                 },
                 partner.pd_source_pdos.len(),
-                partner.alt_modes.len()
+                plural(partner.pd_source_pdos.len(), "PDO", "PDOs"),
+                partner.alt_modes.len(),
+                plural(partner.alt_modes.len(), "Mode", "Modes")
             )))
             .build();
         for pdo in &partner.pd_source_pdos {
@@ -322,10 +324,16 @@ fn render_thunderbolt_detail(detail_box: &GtkBox, tb: &ThunderboltDevice) {
         .title("Thunderbolt / USB4 Details")
         .build();
     if let (Some(rx), Some(lanes)) = (&tb.rx_speed, tb.rx_lanes) {
-        grp.add(&kv_row("RX Link", &format!("{rx} × {lanes} lane(s)")));
+        grp.add(&kv_row(
+            "RX Link",
+            &format!("{rx} × {lanes} {}", plural(lanes as usize, "lane", "lanes")),
+        ));
     }
     if let (Some(tx), Some(lanes)) = (&tb.tx_speed, tb.tx_lanes) {
-        grp.add(&kv_row("TX Link", &format!("{tx} × {lanes} lane(s)")));
+        grp.add(&kv_row(
+            "TX Link",
+            &format!("{tx} × {lanes} {}", plural(lanes as usize, "lane", "lanes")),
+        ));
     }
     if let Some(auth) = &tb.authorized {
         grp.add(&kv_row("Authorized", auth));
@@ -395,7 +403,11 @@ fn render_controller_detail(detail_box: &GtkBox, ctrl: &UsbController) {
     ));
     grp.add(&kv_row(
         "Logical Root Hubs",
-        &format!("{} root hub(s)", ctrl.root_hubs.len()),
+        &format!(
+            "{} root {}",
+            ctrl.root_hubs.len(),
+            plural(ctrl.root_hubs.len(), "hub", "hubs")
+        ),
     ));
     detail_box.append(&grp);
 }
@@ -483,7 +495,12 @@ fn render_device_detail(
             (None, Some(u2)) => u2.clone(),
             (None, None) => p.id.clone(),
         };
-        let logical_row = kv_row_mono("Logical Port(s)", &logical_pair);
+        let logical_label = if p.usb3_port_id.is_some() && p.usb2_port_id.is_some() {
+            "Logical Ports"
+        } else {
+            "Logical Port"
+        };
+        let logical_row = kv_row_mono(logical_label, &logical_pair);
         logical_row.add_suffix(&info_button("Paired Logical Ports", INFO_PAIRED_PORTS));
         conn_grp.add(&logical_row);
     }
@@ -593,9 +610,10 @@ fn render_device_detail(
             let exp = adw::ExpanderRow::builder()
                 .title(esc(&title))
                 .subtitle(esc(&format!(
-                    "{} • Driver: {drv} • {} endpoint(s)",
+                    "{} • Driver: {drv} • {} {}",
                     iface.sys_name,
-                    iface.endpoints.len()
+                    iface.endpoints.len(),
+                    plural(iface.endpoints.len(), "endpoint", "endpoints")
                 )))
                 .build();
 
