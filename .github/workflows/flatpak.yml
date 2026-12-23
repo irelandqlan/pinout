@@ -7,42 +7,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
-    name: Build Flatpak Bundle
-    runs-on: ubuntu-latest
-    container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
-      options: --privileged
-
+  release:
+    uses: irelandqlan/shared/.github/workflows/flatpak-release.yml@main
     permissions:
       contents: write
-
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
-      - name: Mask Pre-installed Runtimes
-        run: |
-          flatpak mask org.gnome.Sdk
-          flatpak mask org.gnome.Sdk.Locale
-          flatpak mask org.gnome.Platform
-          flatpak mask org.gnome.Platform.Locale
-
-      - name: Build Flatpak Package
-        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
-        with:
-          bundle: io.github.irelandqlan.Pinout.flatpak
-          manifest-path: flatpak/io.github.irelandqlan.Pinout.yaml
-          cache-key: flatpak-builder-${{ github.sha }}
-
-      - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: io.github.irelandqlan.Pinout.flatpak
-          draft: false
-          prerelease: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -18,14 +18,65 @@
       <li>Live hotplug timeline, automatic bottleneck diagnostics, and Markdown/JSON export</li>
     </ul>
   </description>
+  <developer id="io.github.irelandqlan">
+    <name>irelandqlan</name>
+  </developer>
   <launchable type="desktop-id">io.github.irelandqlan.Pinout.desktop</launchable>
+  <url type="homepage">https://github.com/irelandqlan/pinout</url>
+  <url type="bugtracker">https://github.com/irelandqlan/pinout/issues</url>
+  <url type="vcs-browser">https://github.com/irelandqlan/pinout</url>
   <provides>
     <binary>pinout</binary>
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
-    <release version="0.2.1" date="2026-12-19" />
-    <release version="0.2.0" date="2026-12-18" />
-    <release version="0.1.0" date="2026-12-18" />
+    <release version="0.2.1" date="2026-12-19">
+      <url type="details">https://github.com/irelandqlan/pinout/releases/tag/v0.2.1</url>
+      <description>
+        <p>Slight adjustments to overview and some small fixes</p>
+        <p>New</p>
+        <ul>
+          <li>Preserved selected USB and display items across rescans and hotplug updates</li>
+          <li>Scoped live uevent rescans by subsystem and moved rescans off the UI thread</li>
+          <li>Extended custom port nicknames to displays, network adapters, and SATA ports</li>
+          <li>Replaced the misleading overview card with an Open USB Sockets card showing USB 3.x and USB 2.0 counts</li>
+          <li>Embedded custom symbolic icons via GResource instead of writing fallback SVGs at runtime</li>
+        </ul>
+        <p>Fixed</p>
+        <ul>
+          <li>Fixed awkward singular/plural labels across views, diagnostics, descriptors, and Markdown exports</li>
+          <li>Clarified kernel-reported USB-C PD and Thunderbolt/USB4 wording in Overview</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.2.0" date="2026-12-18">
+      <url type="details">https://github.com/irelandqlan/pinout/releases/tag/v0.2.0</url>
+      <description>
+        <p>New</p>
+        <ul>
+          <li>Merged USB-C and Thunderbolt/USB4 into the USB tab</li>
+          <li>Added a linked search and filter popover in the USB sidebar with hover backgrounds</li>
+          <li>Switched 3.5mm audio jack plug-in sensing to direct ALSA ioctls (with amixer fallback)</li>
+          <li>Added custom symbolic icons for USB, Thunderbolt, audio jacks, and filters, plus native Adwaita icons on Ports rows</li>
+          <li>Replaced threaded uevent polling with an event-driven GLib FD watch for zero idle wakeups</li>
+          <li>Streamlined usb.ids / pci.ids lookup and shared snapshots to significantly reduce memory usage and binary size</li>
+          <li>Split the USB view into smaller modules and enabled release optimizations (lto = "thin", stripped symbols)</li>
+          <li>Simplified the README</li>
+        </ul>
+        <p>Fixed</p>
+        <ul>
+          <li>Added PCI sysfs fallback to detect Thunderbolt/USB4 NHI controllers when /sys/bus/thunderbolt is unavailable</li>
+          <li>Kept expander dropdown arrows neutral when expanded and fixed the filter-active highlight selector</li>
+          <li>Centered the USB empty state and used adaptive HIG colors</li>
+          <li>Switched fallback icon storage from /tmp to the private user runtime directory</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-12-18">
+      <url type="details">https://github.com/irelandqlan/pinout/releases/tag/v0.1.0</url>
+      <description>
+        <p>Initial release!</p>
+      </description>
+    </release>
   </releases>
 </component>
